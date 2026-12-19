@@ -515,11 +515,60 @@ export function PosWorkspace() {
 
       await batch.commit();
 
+      const resolvedPhone = (selectedCustomer?.phone ?? phoneQuery).trim();
+      const resolvedName =
+        selectedCustomer?.name ?? (customerQuery.trim() || "Customer");
+
+      let whatsappNote = "";
+      if (resolvedPhone.replace(/\D/g, "").length >= 10) {
+        try {
+          const [yy, mm, dd] = invoiceDateIso.split("-").map(Number);
+          const dt = new Date(yy, (mm || 1) - 1, dd || 1);
+          const monthShort = dt.toLocaleString("en-US", { month: "short" });
+          const dayNum = dt.getDate();
+          const suffix =
+            dayNum % 10 === 1 && dayNum !== 11
+              ? "st"
+              : dayNum % 10 === 2 && dayNum !== 12
+              ? "nd"
+              : dayNum % 10 === 3 && dayNum !== 13
+              ? "rd"
+              : "th";
+          const formattedWaDate = `${dayNum}${suffix} ${monthShort}, ${dt.getFullYear()}`;
+
+          const waRes = await fetch("/api/whatsapp/send-invoice", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              phone: resolvedPhone,
+              customerName: resolvedName,
+              invoiceNo: finalInvoiceNo,
+              amount: netAmount.toLocaleString("en-IN"),
+              dateText: formattedWaDate,
+            }),
+          });
+          const waJson = (await waRes.json()) as {
+            ok?: boolean;
+            skipped?: boolean;
+            error?: string;
+          };
+          if (waJson.ok) {
+            whatsappNote = " • WhatsApp sent";
+          } else if (waJson.skipped) {
+            whatsappNote = " • WhatsApp skipped (add keys in .env.local)";
+          } else {
+            whatsappNote = ` • WhatsApp failed (${waJson.error ?? "error"})`;
+          }
+        } catch {
+          whatsappNote = " • WhatsApp send failed";
+        }
+      }
+
+      handleClearBill();
       setStatusMessage({
         type: "success",
-        text: `Invoice ${finalInvoiceNo} settled for ₹${netAmount} (${paymentMode}).`,
+        text: `Invoice #${finalInvoiceNo} settled for ₹${netAmount} (${paymentMode})${whatsappNote}.`,
       });
-      handleClearBill();
       await loadPosLookups();
     } catch (err) {
       console.error("Settle error:", err);
@@ -536,6 +585,7 @@ export function PosWorkspace() {
     customerQuery,
     defaultStaffCode,
     handleClearBill,
+    invoiceDateIso,
     lines,
     loadPosLookups,
     netAmount,

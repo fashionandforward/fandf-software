@@ -71,6 +71,10 @@ export function TopNavbar() {
     };
   }, []);
 
+  if (pathname.startsWith("/customer/")) {
+    return null;
+  }
+
   const isMenuActive = (menu: NavMenuItem) =>
     menu.items.some((item) => pathname === item.href || pathname.startsWith(item.href + "/"));
 
