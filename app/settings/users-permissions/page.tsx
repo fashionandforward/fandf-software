@@ -1,5 +1,5 @@
-import { ModuleRouteView } from "@/components/ModuleRouteView";
+import { UsersPermissionsWorkspace } from "@/components/UsersPermissionsWorkspace";
 
 export default function UsersPermissionsPage() {
-  return <ModuleRouteView href="/settings/users-permissions" />;
+  return <UsersPermissionsWorkspace />;
 }
