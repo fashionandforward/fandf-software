@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   addDoc,
@@ -15,6 +15,7 @@ import {
   serverTimestamp,
   startAfter,
   updateDoc,
+  writeBatch,
   type DocumentData,
   type QueryDocumentSnapshot,
 } from "firebase/firestore";
@@ -22,6 +23,8 @@ import {
   AlertCircle,
   ChevronLeft,
   ChevronRight,
+  Database,
+  Download,
   Loader2,
   Pencil,
   Plus,
@@ -29,9 +32,19 @@ import {
   Search,
   ShoppingCart,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import { getDb } from "@/lib/firebase";
+import {
+  downloadSampleCsvFile,
+  downloadSampleExcelFile,
+  parseSpreadsheetFile,
+} from "@/lib/spreadsheet";
+import {
+  getSampleDataForMaster,
+  type MasterCollectionKey,
+} from "@/lib/master-sample-data";
 
 const PAGE_SIZE = 24;
 
@@ -50,7 +63,7 @@ export interface MasterCrudPageProps {
   title: string;
   singularTitle: string;
   unitLabel: string;
-  collectionName: string;
+  collectionName: MasterCollectionKey;
   fields: MasterField[];
 }
 
@@ -78,6 +91,8 @@ export function MasterCrudPage({
   const [formValues, setFormValues] = useState<Record<string, string>>(initialFormState);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [rows, setRows] = useState<MasterRecord[]>([]);
   const [totalCount, setTotalCount] = useState<number>(0);
@@ -294,6 +309,152 @@ export function MasterCrudPage({
     }
   };
 
+  const batchInsertRecords = async (records: Record<string, unknown>[]) => {
+    const db = getDb();
+    if (!db) {
+      setErrorMsg("Firebase is not configured. Check .env.local.");
+      return 0;
+    }
+
+    const colRef = collection(db, collectionName);
+    const CHUNK_SIZE = 450;
+    let inserted = 0;
+
+    for (let i = 0; i < records.length; i += CHUNK_SIZE) {
+      const chunk = records.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const item of chunk) {
+        const newDocRef = doc(colRef);
+        batch.set(newDocRef, {
+          ...item,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      inserted += chunk.length;
+    }
+    return inserted;
+  };
+
+  const handleDownloadSampleCsv = () => {
+    const headers = fields.map((f) => f.key);
+    const sampleRows = getSampleDataForMaster(collectionName).slice(0, 10);
+    downloadSampleCsvFile(`${collectionName}-sample.csv`, headers, sampleRows);
+  };
+
+  const handleDownloadSampleExcel = () => {
+    const headers = fields.map((f) => f.key);
+    const sampleRows = getSampleDataForMaster(collectionName).slice(0, 10);
+    downloadSampleExcelFile(
+      `${collectionName}-sample.xlsx`,
+      title,
+      headers,
+      sampleRows
+    );
+  };
+
+  const handleSpreadsheetFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setBulkBusy(true);
+
+    try {
+      const { headers, rows: parsedRows } = await parseSpreadsheetFile(file);
+
+      if (headers.length === 0 || parsedRows.length === 0) {
+        setErrorMsg("The uploaded file is empty or missing rows.");
+        return;
+      }
+
+      // Map spreadsheet headers to field keys (supports matching by key or label, case-insensitive)
+      const headerToFieldKey = new Map<string, MasterField>();
+      for (const h of headers) {
+        const norm = h.trim().toLowerCase();
+        const match = fields.find(
+          (f) => f.key.toLowerCase() === norm || f.label.toLowerCase() === norm
+        );
+        if (match) {
+          headerToFieldKey.set(h, match);
+        }
+      }
+
+      const validPayloads: Record<string, unknown>[] = [];
+      let skipped = 0;
+
+      for (const row of parsedRows) {
+        const payload: Record<string, unknown> = {};
+        for (const f of fields) {
+          payload[f.key] = "";
+        }
+        for (const [colHeader, field] of headerToFieldKey.entries()) {
+          const raw = (row[colHeader] ?? "").trim();
+          payload[field.key] =
+            field.type === "number" && raw !== "" ? Number(raw) : raw;
+        }
+
+        const missingRequired = fields.some(
+          (f) => f.required && String(payload[f.key] ?? "").trim() === ""
+        );
+        if (missingRequired) {
+          skipped++;
+        } else {
+          validPayloads.push(payload);
+        }
+      }
+
+      if (validPayloads.length === 0) {
+        setErrorMsg("No valid rows found in file. Check required columns and values.");
+        return;
+      }
+
+      const countInserted = await batchInsertRecords(validPayloads);
+      setSuccessMsg(
+        `Imported ${countInserted} ${unitLabel} from ${file.name}${
+          skipped > 0 ? ` (${skipped} skipped due to missing required fields)` : ""
+        }.`
+      );
+      setLoading(true);
+      setPageCursors([null]);
+      await fetchPage(0, null);
+    } catch (err) {
+      console.error("Bulk import error:", err);
+      setErrorMsg(
+        err instanceof Error ? err.message : "Failed to import Excel / CSV file."
+      );
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleUpload50Samples = async () => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setBulkBusy(true);
+
+    try {
+      const sampleRecords = getSampleDataForMaster(collectionName);
+      const countInserted = await batchInsertRecords(sampleRecords);
+      setSuccessMsg(`Uploaded ${countInserted} menswear sample ${unitLabel}.`);
+      setLoading(true);
+      setPageCursors([null]);
+      await fetchPage(0, null);
+    } catch (err) {
+      console.error("Sample upload error:", err);
+      setErrorMsg(
+        err instanceof Error ? err.message : `Failed to upload sample ${unitLabel}.`
+      );
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   const filteredRows = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     if (!q) return rows;
@@ -446,17 +607,76 @@ export function MasterCrudPage({
 
         {/* Directory Table Card */}
         <div className="bg-white border border-slate-200 rounded-md overflow-hidden shadow-2xs flex flex-col flex-1">
-          {/* Search & Summary Bar (matching Image 1) */}
+          {/* Search, Bulk Upload & Summary Bar */}
           <div className="px-3.5 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-white">
-            <div className="relative w-full sm:w-80">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder={`Filter current page ${unitLabel}...`}
-                className="w-full h-8 pl-8 pr-3 text-[12px] bg-slate-50 border border-slate-200 rounded-md text-slate-800 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-[#0284C7]"
-              />
+            <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+              <div className="relative w-full sm:w-72">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder={`Filter current page ${unitLabel}...`}
+                  className="w-full h-8 pl-8 pr-3 text-[12px] bg-slate-50 border border-slate-200 rounded-md text-slate-800 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-[#0284C7]"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleDownloadSampleExcel}
+                  disabled={bulkBusy}
+                  className="h-8 px-2.5 rounded-md bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[#15803D] text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Sample Excel</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleDownloadSampleCsv}
+                  disabled={bulkBusy}
+                  className="h-8 px-2.5 rounded-md bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5 text-slate-600" />
+                  <span>Sample CSV</span>
+                </button>
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".xlsx,.xls,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+                  onChange={handleSpreadsheetFileChange}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={bulkBusy}
+                  className="h-8 px-2.5 rounded-md bg-sky-50 hover:bg-sky-100 border border-sky-200 text-[#0369A1] text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {bulkBusy ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5" />
+                  )}
+                  <span>Upload Excel / CSV</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleUpload50Samples}
+                  disabled={bulkBusy}
+                  className="h-8 px-2.5 rounded-md bg-amber-50 hover:bg-amber-100 border border-amber-200 text-[#B45309] text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {bulkBusy ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Database className="w-3.5 h-3.5" />
+                  )}
+                  <span>Upload 50 Sample Data</span>
+                </button>
+              </div>
             </div>
 
             <div className="flex items-center gap-4 text-[12px] text-slate-600">
@@ -550,12 +770,12 @@ export function MasterCrudPage({
                         );
                       })}
                       <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1">
+                        <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => handleEdit(row)}
                             title={`Edit ${singularTitle}`}
-                            className="p-1.5 rounded hover:bg-sky-50 text-slate-500 hover:text-[#0284C7] transition-colors cursor-pointer"
+                            className="p-1.5 rounded-md bg-sky-50 hover:bg-sky-100 border border-sky-200 text-[#0284C7] transition-colors cursor-pointer"
                           >
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
@@ -563,7 +783,7 @@ export function MasterCrudPage({
                             type="button"
                             onClick={() => handleDelete(row.id)}
                             title={`Delete ${singularTitle}`}
-                            className="p-1.5 rounded hover:bg-red-50 text-slate-500 hover:text-red-600 transition-colors cursor-pointer"
+                            className="p-1.5 rounded-md bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
