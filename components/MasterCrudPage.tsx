@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   addDoc,
   collection,
@@ -25,6 +26,7 @@ import {
   ChevronRight,
   Database,
   Download,
+  Eye,
   Loader2,
   Pencil,
   Plus,
@@ -65,6 +67,7 @@ export interface MasterCrudPageProps {
   unitLabel: string;
   collectionName: MasterCollectionKey;
   fields: MasterField[];
+  detailHrefBase?: string;
 }
 
 export interface MasterRecord {
@@ -79,7 +82,9 @@ export function MasterCrudPage({
   unitLabel,
   collectionName,
   fields,
+  detailHrefBase,
 }: MasterCrudPageProps) {
+  const router = useRouter();
   const initialFormState = useMemo(() => {
     const state: Record<string, string> = {};
     for (const f of fields) {
@@ -745,7 +750,14 @@ export function MasterCrudPage({
                   filteredRows.map((row, idx) => (
                     <tr
                       key={row.id}
-                      className="hover:bg-[#F8FAFC] transition-colors"
+                      onClick={() => {
+                        if (detailHrefBase) {
+                          router.push(`${detailHrefBase}/${row.id}`);
+                        }
+                      }}
+                      className={`hover:bg-[#F8FAFC] transition-colors ${
+                        detailHrefBase ? "cursor-pointer" : ""
+                      }`}
                     >
                       <td className="py-2.5 px-3 text-center text-[12px] text-slate-500 font-medium">
                         {pageIndex * PAGE_SIZE + idx + 1}
@@ -761,7 +773,9 @@ export function MasterCrudPage({
                             key={field.key}
                             className={`py-2.5 px-3 ${
                               fIdx === 0
-                                ? "font-semibold text-slate-900"
+                                ? detailHrefBase
+                                  ? "font-semibold text-[#0369A1] hover:underline"
+                                  : "font-semibold text-slate-900"
                                 : "text-slate-600"
                             }`}
                           >
@@ -769,8 +783,20 @@ export function MasterCrudPage({
                           </td>
                         );
                       })}
-                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                      <td
+                        className="py-2.5 px-3 text-right whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <div className="inline-flex items-center gap-1.5">
+                          {detailHrefBase && (
+                            <Link
+                              href={`${detailHrefBase}/${row.id}`}
+                              title={`View ${singularTitle}`}
+                              className="p-1.5 rounded-md bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[#15803D] transition-colors"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </Link>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleEdit(row)}

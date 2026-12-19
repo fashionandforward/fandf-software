@@ -8,6 +8,7 @@ export default function ProductMasterPage() {
       singularTitle="Product"
       unitLabel="products"
       collectionName="products"
+      detailHrefBase="/masters/products"
       fields={[
         {
           key: "name",
