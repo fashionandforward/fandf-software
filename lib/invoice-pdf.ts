@@ -239,7 +239,7 @@ export function downloadA4InvoicePdf(
   if (settings.gstin) {
     doc.setFont("helvetica", "bold");
     doc.setTextColor(15, 23, 42);
-    doc.text(`GSTIN: ${settings.gstin}`, textStartX, leftY);
+    doc.text(`GSTIN: ${settings.gstin.toUpperCase()}`, textStartX, leftY);
     leftY += 4;
   }
 
@@ -592,7 +592,7 @@ export function downloadThermalInvoicePdf(
   }
   if (settings.thermalShowGstin && settings.gstin) {
     y += 3.8;
-    doc.text(`GSTIN: ${settings.gstin}`, w / 2, y, { align: "center" });
+    doc.text(`GSTIN: ${settings.gstin.toUpperCase()}`, w / 2, y, { align: "center" });
   }
 
   y += 3.5;

@@ -271,7 +271,10 @@ export function SettingsWorkspace() {
                         type="text"
                         value={form.gstin}
                         onChange={(e) =>
-                          setForm((p) => ({ ...p, gstin: e.target.value }))
+                          setForm((p) => ({
+                            ...p,
+                            gstin: e.target.value.toUpperCase(),
+                          }))
                         }
                         placeholder="e.g. 36AABCU9603R1ZM"
                         className="w-full h-9 px-2.5 text-[13px] font-mono uppercase border border-slate-300 rounded-md"

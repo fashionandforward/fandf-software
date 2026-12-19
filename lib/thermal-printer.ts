@@ -279,7 +279,7 @@ function buildEscPosBytes(
   pushText(settings.thermalHeaderNote || "RETAIL BILLING RECEIPT");
   if (settings.phone) pushText(`Ph: ${settings.phone}`);
   if (settings.thermalShowGstin && settings.gstin) {
-    pushText(`GSTIN: ${settings.gstin}`);
+    pushText(`GSTIN: ${settings.gstin.toUpperCase()}`);
   }
 
   // Left align
