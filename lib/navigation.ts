@@ -6,7 +6,7 @@ export interface NavSubItem {
 }
 
 export interface NavMenuItem {
-  id: "masters" | "sales" | "purchase" | "settings";
+  id: "masters" | "sales" | "purchase" | "employees" | "settings";
   label: string;
   items: NavSubItem[];
 }
@@ -87,6 +87,36 @@ export const NAV_MENUS: NavMenuItem[] = [
         href: "/purchase/analysis",
         description: "Analyze vendor spend, purchase volume, and margin trends.",
         collectionName: "purchases",
+      },
+    ],
+  },
+  {
+    id: "employees",
+    label: "Employee Manager",
+    items: [
+      {
+        label: "Add Employee",
+        href: "/employees/add",
+        description: "Register new store staff, assign staff codes, roles, and salary details.",
+        collectionName: "employees",
+      },
+      {
+        label: "Employees",
+        href: "/employees",
+        description: "View and manage store employees, staff codes, and active status.",
+        collectionName: "employees",
+      },
+      {
+        label: "Employee Attendance",
+        href: "/employees/attendance",
+        description: "Track daily staff check-in, check-out, and monthly attendance logs.",
+        collectionName: "attendance",
+      },
+      {
+        label: "Employee ID Cards",
+        href: "/employees/id-cards",
+        description: "Generate and print staff ID cards with employee codes and barcodes.",
+        collectionName: "employees",
       },
     ],
   },

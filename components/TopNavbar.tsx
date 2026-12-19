@@ -12,6 +12,7 @@ import {
   Settings,
   ShoppingBag,
   ShoppingCart,
+  Users,
   Zap,
 } from "lucide-react";
 import { NAV_MENUS, type NavMenuItem } from "@/lib/navigation";
@@ -20,6 +21,7 @@ const MENU_ICONS: Record<NavMenuItem["id"], React.ComponentType<{ className?: st
   masters: Database,
   sales: Receipt,
   purchase: ShoppingBag,
+  employees: Users,
   settings: Settings,
 };
 
