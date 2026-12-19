@@ -237,9 +237,9 @@ export function EmployeesDirectory() {
             </div>
           </div>
 
-          <div className="overflow-x-auto flex-1">
+          <div className="flex-1 min-h-0 overflow-auto flex flex-col">
             <table className="w-full text-left border-collapse">
-              <thead>
+              <thead className="sticky top-0 z-10">
                 <tr className="bg-[#7BC0E8] border-b border-[#63AEDB] text-slate-900">
                   <th className="py-2 px-3 text-[11px] font-bold uppercase w-12 text-center">
                     #
@@ -254,7 +254,7 @@ export function EmployeesDirectory() {
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-[13px]">
+              <tbody className="divide-y divide-slate-200 text-[12.5px] bg-white">
                 {loading ? (
                   <tr>
                     <td colSpan={7} className="py-12 text-center text-slate-500">
@@ -276,19 +276,19 @@ export function EmployeesDirectory() {
                   </tr>
                 ) : (
                   filteredRows.map((emp, idx) => (
-                    <tr key={emp.id} className="hover:bg-[#F8FAFC]">
-                      <td className="py-2.5 px-3 text-center text-slate-500">
+                    <tr key={emp.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-2 px-3 text-center text-slate-600 font-medium">
                         {pageIndex * PAGE_SIZE + idx + 1}
                       </td>
-                      <td className="py-2.5 px-3 font-mono font-bold text-[#0369A1]">
+                      <td className="py-2 px-3 font-mono font-bold text-[#0369A1]">
                         {emp.staffCode}
                       </td>
-                      <td className="py-2.5 px-3 font-semibold text-slate-900">
+                      <td className="py-2 px-3 font-semibold text-slate-900">
                         {emp.name}
                       </td>
-                      <td className="py-2.5 px-3 text-slate-700">{emp.phone}</td>
-                      <td className="py-2.5 px-3 text-slate-700">{emp.role}</td>
-                      <td className="py-2.5 px-3">
+                      <td className="py-2 px-3 text-slate-700">{emp.phone}</td>
+                      <td className="py-2 px-3 text-slate-700">{emp.role}</td>
+                      <td className="py-2 px-3">
                         <span
                           className={`inline-flex px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
                             emp.status === "Active"
@@ -299,7 +299,7 @@ export function EmployeesDirectory() {
                           {emp.status}
                         </span>
                       </td>
-                      <td className="py-2.5 px-3 text-right">
+                      <td className="py-2 px-3 text-right">
                         <button
                           type="button"
                           onClick={() => handleDelete(emp.id)}
@@ -314,6 +314,7 @@ export function EmployeesDirectory() {
                 )}
               </tbody>
             </table>
+            <div className="flex-1 bg-[#8D949E] border-t border-slate-300 min-h-[80px]" />
           </div>
 
           <div className="px-4 py-2.5 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2 text-[12px] text-slate-600">

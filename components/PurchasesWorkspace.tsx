@@ -89,7 +89,8 @@ export function PurchasesWorkspace() {
   const [quantity, setQuantity] = useState("1");
   const [purchaseAmount, setPurchaseAmount] = useState("");
   const [billingMrp, setBillingMrp] = useState("");
-  const [discountPercent, setDiscountPercent] = useState("0");
+  const [discountType, setDiscountType] = useState<"%" | "₹">("%");
+  const [discountValue, setDiscountValue] = useState("0");
   const [billingSalePrice, setBillingSalePrice] = useState("");
 
   const [saving, setSaving] = useState(false);
@@ -111,13 +112,21 @@ export function PurchasesWorkspace() {
   const purchaseAmtNum = Math.max(0, Number(purchaseAmount) || 0);
   const perPieceValue = qtyNum > 0 ? purchaseAmtNum / qtyNum : 0;
 
-  const handleMrpOrDiscountChange = (nextMrp: string, nextDiscount: string) => {
+  const handleMrpOrDiscountChange = (
+    nextMrp: string,
+    nextDiscount: string,
+    nextType: "%" | "₹" = discountType
+  ) => {
     setBillingMrp(nextMrp);
-    setDiscountPercent(nextDiscount);
+    setDiscountValue(nextDiscount);
+    setDiscountType(nextType);
     const mrpVal = Number(nextMrp) || 0;
-    const discVal = Math.min(100, Math.max(0, Number(nextDiscount) || 0));
+    const rawDisc = Math.max(0, Number(nextDiscount) || 0);
     if (mrpVal > 0) {
-      const computed = mrpVal - (mrpVal * discVal) / 100;
+      const computed =
+        nextType === "%"
+          ? mrpVal - (mrpVal * Math.min(100, rawDisc)) / 100
+          : Math.max(0, mrpVal - rawDisc);
       setBillingSalePrice(String(Math.round(computed * 100) / 100));
     } else {
       setBillingSalePrice("");
@@ -302,10 +311,6 @@ export function PurchasesWorkspace() {
       setErrorMsg("Invoice ID is required.");
       return;
     }
-    if (!vendorId) {
-      setErrorMsg("Please select a Vendor.");
-      return;
-    }
     if (!productId) {
       setErrorMsg("Please select a Product.");
       return;
@@ -324,14 +329,20 @@ export function PurchasesWorkspace() {
     }
 
     const mrpNum = Number(billingMrp) || 0;
-    const discNum = Number(discountPercent) || 0;
+    const rawDiscNum = Math.max(0, Number(discountValue) || 0);
+    const discPctNum =
+      discountType === "%"
+        ? Math.min(100, rawDiscNum)
+        : mrpNum > 0
+        ? Math.round(((Math.min(mrpNum, rawDiscNum) / mrpNum) * 100) * 100) / 100
+        : 0;
     const salePriceNum = Number(billingSalePrice) || 0;
     if (mrpNum <= 0 || salePriceNum <= 0) {
       setErrorMsg("Billing MRP and Billing Sale Price must be greater than 0.");
       return;
     }
 
-    const vendorName = vendors.find((v) => v.id === vendorId)?.name ?? "";
+    const vendorName = vendors.find((v) => v.id === vendorId)?.name ?? "Direct / Walk-in";
     const productName = products.find((p) => p.id === productId)?.name ?? "";
     const brandName = brands.find((b) => b.id === brandId)?.name ?? "";
 
@@ -377,7 +388,9 @@ export function PurchasesWorkspace() {
         purchaseAmount: purchaseAmtNum,
         perPieceValue: Math.round(perPieceValue * 100) / 100,
         billingMrp: mrpNum,
-        discountPercent: discNum,
+        discountType,
+        discountValue: rawDiscNum,
+        discountPercent: discPctNum,
         billingSalePrice: salePriceNum,
         barcodeStart,
         barcodeEnd,
@@ -423,7 +436,9 @@ export function PurchasesWorkspace() {
             color: color.trim() || "Standard",
             costPerPiece: Math.round(perPieceValue * 100) / 100,
             mrp: mrpNum,
-            discountPercent: discNum,
+            discountType,
+            discountValue: rawDiscNum,
+            discountPercent: discPctNum,
             salePrice: salePriceNum,
             status: "available",
             createdAt: serverTimestamp(),
@@ -444,7 +459,7 @@ export function PurchasesWorkspace() {
       setQuantity("1");
       setPurchaseAmount("");
       setBillingMrp("");
-      setDiscountPercent("0");
+      setDiscountValue("0");
       setBillingSalePrice("");
 
       setLoading(true);
@@ -548,14 +563,17 @@ export function PurchasesWorkspace() {
 
               <div>
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                  Vendor <span className="text-red-600">*</span>
+                  Vendor <span className="text-slate-400 font-normal">(optional)</span>
                 </label>
                 <CustomSelect
                   value={vendorId}
                   onChange={setVendorId}
                   searchable
-                  placeholder="Select vendor..."
-                  options={vendors.map((v) => ({ value: v.id, label: v.name }))}
+                  placeholder="Direct / Select vendor..."
+                  options={[
+                    { value: "", label: "Direct / Walk-in (No Vendor)" },
+                    ...vendors.map((v) => ({ value: v.id, label: v.name })),
+                  ]}
                   buttonClassName="h-9 px-2.5 bg-white border-slate-300 text-[13px] text-slate-900 focus:border-[#0284C7]"
                 />
               </div>
@@ -675,7 +693,9 @@ export function PurchasesWorkspace() {
                   min={0}
                   step="0.01"
                   value={billingMrp}
-                  onChange={(e) => handleMrpOrDiscountChange(e.target.value, discountPercent)}
+                  onChange={(e) =>
+                    handleMrpOrDiscountChange(e.target.value, discountValue, discountType)
+                  }
                   placeholder="MRP per piece..."
                   required
                   className="w-full h-9 px-2.5 text-[13px] bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:border-[#0284C7]"
@@ -684,18 +704,44 @@ export function PurchasesWorkspace() {
 
               <div>
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                  Discount (%)
+                  Discount ({discountType})
                 </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  step="0.01"
-                  value={discountPercent}
-                  onChange={(e) => handleMrpOrDiscountChange(billingMrp, e.target.value)}
-                  placeholder="0"
-                  className="w-full h-9 px-2.5 text-[13px] bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:border-[#0284C7]"
-                />
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => handleMrpOrDiscountChange(billingMrp, discountValue, "%")}
+                    className={`h-9 px-2.5 rounded-md text-[12px] font-bold border cursor-pointer transition-colors ${
+                      discountType === "%"
+                        ? "bg-[#15803D] text-white border-[#15803D]"
+                        : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
+                    }`}
+                  >
+                    %
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleMrpOrDiscountChange(billingMrp, discountValue, "₹")}
+                    className={`h-9 px-2.5 rounded-md text-[12px] font-bold border cursor-pointer transition-colors ${
+                      discountType === "₹"
+                        ? "bg-[#15803D] text-white border-[#15803D]"
+                        : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
+                    }`}
+                  >
+                    ₹
+                  </button>
+                  <input
+                    type="number"
+                    min={0}
+                    max={discountType === "%" ? 100 : undefined}
+                    step="0.01"
+                    value={discountValue}
+                    onChange={(e) =>
+                      handleMrpOrDiscountChange(billingMrp, e.target.value, discountType)
+                    }
+                    placeholder="0"
+                    className="flex-1 min-w-0 h-9 px-2.5 text-[13px] bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:border-[#0284C7]"
+                  />
+                </div>
               </div>
 
               <div>
@@ -765,9 +811,9 @@ export function PurchasesWorkspace() {
             </div>
           </div>
 
-          <div className="overflow-x-auto flex-1">
+          <div className="flex-1 min-h-0 overflow-auto flex flex-col">
             <table className="w-full text-left border-collapse">
-              <thead>
+              <thead className="sticky top-0 z-10">
                 <tr className="bg-[#7BC0E8] border-b border-[#63AEDB] text-slate-900">
                   <th className="py-2 px-3 text-[11px] font-bold uppercase tracking-wider w-10 text-center">
                     #
@@ -804,7 +850,7 @@ export function PurchasesWorkspace() {
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-[12.5px]">
+              <tbody className="divide-y divide-slate-200 text-[12.5px] bg-white">
                 {loading ? (
                   <tr>
                     <td colSpan={11} className="py-12 text-center text-slate-500">
@@ -822,42 +868,44 @@ export function PurchasesWorkspace() {
                   </tr>
                 ) : (
                   rows.map((row, idx) => (
-                    <tr key={row.id} className="hover:bg-[#F8FAFC] transition-colors">
-                      <td className="py-2.5 px-3 text-center text-slate-500 font-medium">
+                    <tr key={row.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-2 px-3 text-center text-slate-600 font-medium">
                         {pageIndex * PAGE_SIZE + idx + 1}
                       </td>
-                      <td className="py-2.5 px-3 font-mono font-semibold text-slate-900 whitespace-nowrap">
+                      <td className="py-2 px-3 font-mono font-semibold text-slate-900 whitespace-nowrap">
                         {row.purchaseId}
                       </td>
-                      <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
+                      <td className="py-2 px-3 text-slate-700 whitespace-nowrap">
                         {row.invoiceId}
                       </td>
-                      <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
-                        {row.vendorName}
+                      <td className="py-2 px-3 text-slate-700 whitespace-nowrap">
+                        {row.vendorName || "Direct / Walk-in"}
                       </td>
-                      <td className="py-2.5 px-3">
+                      <td className="py-2 px-3">
                         <Link
                           href={`/masters/products/${row.productId}`}
-                          className="font-semibold text-[#0369A1] hover:underline inline-flex items-center gap-1"
+                          className="font-semibold text-[#0369A1] hover:underline inline-flex items-center gap-1 leading-tight"
                         >
                           <span>{row.productName}</span>
                           <ExternalLink className="w-3 h-3" />
                         </Link>
-                        <div className="text-[11px] text-slate-500">{row.brandName}</div>
+                        <div className="text-[11px] text-slate-500 leading-tight mt-0.5">
+                          {row.brandName}
+                        </div>
                       </td>
-                      <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
+                      <td className="py-2 px-3 text-slate-700 whitespace-nowrap">
                         {row.size} / {row.color}
                       </td>
-                      <td className="py-2.5 px-3 font-bold text-slate-900">
+                      <td className="py-2 px-3 font-bold text-slate-900">
                         {row.quantity}
                       </td>
-                      <td className="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">
+                      <td className="py-2 px-3 font-semibold text-slate-800 whitespace-nowrap">
                         ₹{row.purchaseAmount.toLocaleString("en-IN")}
                       </td>
-                      <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
+                      <td className="py-2 px-3 text-slate-600 whitespace-nowrap">
                         ₹{row.perPieceValue.toFixed(2)}
                       </td>
-                      <td className="py-2.5 px-3 whitespace-nowrap">
+                      <td className="py-2 px-3 whitespace-nowrap bg-[#DCFCE7]/80">
                         <span className="text-slate-500 line-through mr-1.5">
                           ₹{row.billingMrp}
                         </span>
@@ -865,7 +913,7 @@ export function PurchasesWorkspace() {
                           ₹{row.billingSalePrice}
                         </span>
                       </td>
-                      <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                      <td className="py-2 px-3 font-mono text-[11px] text-slate-600 whitespace-nowrap">
                         {row.barcodeStart === row.barcodeEnd
                           ? row.barcodeStart
                           : `${row.barcodeStart} – ${row.barcodeEnd}`}
@@ -875,6 +923,7 @@ export function PurchasesWorkspace() {
                 )}
               </tbody>
             </table>
+            <div className="flex-1 bg-[#8D949E] border-t border-slate-300 min-h-[80px]" />
           </div>
 
           {/* Bottom Pagination Bar */}

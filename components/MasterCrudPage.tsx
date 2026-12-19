@@ -742,9 +742,9 @@ export function MasterCrudPage({
           </div>
 
           {/* Table */}
-          <div className="overflow-x-auto flex-1">
+          <div className="flex-1 min-h-0 overflow-auto flex flex-col">
             <table className="w-full text-left border-collapse">
-              <thead>
+              <thead className="sticky top-0 z-10">
                 <tr className="bg-[#7BC0E8] border-b border-[#63AEDB] text-slate-900">
                   <th className="py-2 px-3 text-[11px] font-bold uppercase tracking-wider w-12 text-center">
                     #
@@ -762,16 +762,21 @@ export function MasterCrudPage({
                       )}
                     </th>
                   ))}
+                  {collectionName === "products" && (
+                    <th className="py-2 px-3 text-[11px] font-bold uppercase tracking-wider text-center w-24">
+                      STOCK <span className="font-normal lowercase text-slate-700">pcs</span>
+                    </th>
+                  )}
                   <th className="py-2 px-3 text-[11px] font-bold uppercase tracking-wider text-right w-28">
                     ACTIONS
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-[13px]">
+              <tbody className="divide-y divide-slate-200 text-[12.5px] bg-white">
                 {loading ? (
                   <tr>
                     <td
-                      colSpan={fields.length + 2}
+                      colSpan={fields.length + (collectionName === "products" ? 3 : 2)}
                       className="py-12 text-center text-slate-500"
                     >
                       <div className="inline-flex items-center gap-2">
@@ -783,7 +788,7 @@ export function MasterCrudPage({
                 ) : filteredRows.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={fields.length + 2}
+                      colSpan={fields.length + (collectionName === "products" ? 3 : 2)}
                       className="py-12 text-center text-slate-500"
                     >
                       No {unitLabel} found. Add your first {singularTitle.toLowerCase()} above.
@@ -798,11 +803,11 @@ export function MasterCrudPage({
                           router.push(`${detailHrefBase}/${row.id}`);
                         }
                       }}
-                      className={`hover:bg-[#F8FAFC] transition-colors ${
+                      className={`hover:bg-slate-50/70 transition-colors ${
                         detailHrefBase ? "cursor-pointer" : ""
                       }`}
                     >
-                      <td className="py-2.5 px-3 text-center text-[12px] text-slate-500 font-medium">
+                      <td className="py-2 px-3 text-center text-[12px] text-slate-600 font-medium">
                         {pageIndex * PAGE_SIZE + idx + 1}
                       </td>
                       {fields.map((field, fIdx) => {
@@ -811,10 +816,48 @@ export function MasterCrudPage({
                           raw !== undefined && raw !== null && String(raw).trim() !== ""
                             ? String(raw)
                             : "—";
+
+                        if (collectionName === "products" && field.key === "name") {
+                          const cat = row.category ? String(row.category) : "";
+                          return (
+                            <td key={field.key} className="py-2 px-3">
+                              <div className="font-semibold text-slate-900 leading-tight">
+                                {display}
+                              </div>
+                              {cat && (
+                                <div className="text-[11px] text-slate-500 leading-tight mt-0.5">
+                                  {cat}
+                                </div>
+                              )}
+                            </td>
+                          );
+                        }
+
+                        if (collectionName === "products" && (field.key === "shortCode" || field.key === "hsnCode")) {
+                          return (
+                            <td
+                              key={field.key}
+                              className="py-2 px-3 font-mono text-[12px] font-medium text-slate-700 whitespace-nowrap"
+                            >
+                              {display}
+                            </td>
+                          );
+                        }
+
+                        if (collectionName === "products" && field.key === "category") {
+                          return (
+                            <td key={field.key} className="py-2 px-3 whitespace-nowrap">
+                              <span className="inline-flex px-2 py-0.5 rounded bg-[#F0F9FF] border border-[#BAE6FD] text-[#0369A1] text-[11px] font-semibold">
+                                {display}
+                              </span>
+                            </td>
+                          );
+                        }
+
                         return (
                           <td
                             key={field.key}
-                            className={`py-2.5 px-3 ${
+                            className={`py-2 px-3 ${
                               fIdx === 0
                                 ? detailHrefBase
                                   ? "font-semibold text-[#0369A1] hover:underline"
@@ -826,8 +869,19 @@ export function MasterCrudPage({
                           </td>
                         );
                       })}
+                      {collectionName === "products" && (
+                        <td
+                          className={`py-2 px-3 text-center font-bold ${
+                            Number(row.stock ?? 0) > 0
+                              ? "bg-[#DCFCE7]/80 text-[#15803D]"
+                              : "bg-[#FEE2E2]/80 text-[#B91C1C]"
+                          }`}
+                        >
+                          {Number(row.stock ?? 0)}
+                        </td>
+                      )}
                       <td
-                        className="py-2.5 px-3 text-right whitespace-nowrap"
+                        className="py-2 px-3 text-right whitespace-nowrap"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="inline-flex items-center gap-1.5">
@@ -863,6 +917,11 @@ export function MasterCrudPage({
                 )}
               </tbody>
             </table>
+            {collectionName === "products" ? (
+              <div className="flex-1 bg-[#8D949E] border-t border-slate-300 min-h-[80px]" />
+            ) : (
+              <div className="flex-1 bg-[#8D949E] border-t border-slate-300 min-h-[80px]" />
+            )}
           </div>
 
           {/* Bottom Pagination Bar (matching Image 1) */}

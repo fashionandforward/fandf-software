@@ -463,9 +463,9 @@ export function ProductDetailView({ productId }: { productId: string }) {
                 </span>
               </div>
 
-              <div className="overflow-x-auto flex-1">
+              <div className="flex-1 min-h-0 overflow-auto flex flex-col">
                 <table className="w-full text-left border-collapse">
-                  <thead>
+                  <thead className="sticky top-0 z-10">
                     <tr className="bg-[#7BC0E8] border-b border-[#63AEDB] text-slate-900">
                       <th className="py-2 px-3 text-[11px] font-bold uppercase tracking-wider w-10 text-center">
                         #
@@ -499,7 +499,7 @@ export function ProductDetailView({ productId }: { productId: string }) {
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 text-[12.5px]">
+                  <tbody className="divide-y divide-slate-200 text-[12.5px] bg-white">
                     {loadingBarcodes ? (
                       <tr>
                         <td colSpan={10} className="py-12 text-center text-slate-500">
@@ -517,29 +517,29 @@ export function ProductDetailView({ productId }: { productId: string }) {
                       </tr>
                     ) : (
                       barcodes.map((bc, idx) => (
-                        <tr key={bc.id} className="hover:bg-[#F8FAFC] transition-colors">
-                          <td className="py-2.5 px-3 text-center text-slate-500 font-medium">
+                        <tr key={bc.id} className="hover:bg-slate-50/70 transition-colors">
+                          <td className="py-2 px-3 text-center text-slate-600 font-medium">
                             {pageIndex * PAGE_SIZE + idx + 1}
                           </td>
-                          <td className="py-2.5 px-3 font-mono font-bold text-slate-900">
+                          <td className="py-2 px-3 font-mono font-bold text-slate-900">
                             {bc.barcodeId}
                           </td>
-                          <td className="py-2.5 px-3 font-mono text-slate-700">
+                          <td className="py-2 px-3 font-mono text-slate-700">
                             {bc.purchaseId}
                           </td>
-                          <td className="py-2.5 px-3 text-slate-700">{bc.invoiceId}</td>
-                          <td className="py-2.5 px-3 text-slate-700">{bc.brandName}</td>
-                          <td className="py-2.5 px-3 text-slate-700">
+                          <td className="py-2 px-3 text-slate-700">{bc.invoiceId}</td>
+                          <td className="py-2 px-3 text-slate-700">{bc.brandName}</td>
+                          <td className="py-2 px-3 text-slate-700">
                             {bc.size} / {bc.color}
                           </td>
-                          <td className="py-2.5 px-3 text-slate-600">
+                          <td className="py-2 px-3 text-slate-600">
                             ₹{bc.costPerPiece.toFixed(2)}
                           </td>
-                          <td className="py-2.5 px-3 text-slate-600">₹{bc.mrp}</td>
-                          <td className="py-2.5 px-3 font-bold text-[#15803D]">
+                          <td className="py-2 px-3 text-slate-600">₹{bc.mrp}</td>
+                          <td className="py-2 px-3 bg-[#DCFCE7]/80 font-bold text-[#15803D]">
                             ₹{bc.salePrice}
                           </td>
-                          <td className="py-2.5 px-3">
+                          <td className="py-2 px-3">
                             <span
                               className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
                                 bc.status === "available"
@@ -555,6 +555,7 @@ export function ProductDetailView({ productId }: { productId: string }) {
                     )}
                   </tbody>
                 </table>
+                <div className="flex-1 bg-[#8D949E] border-t border-slate-300 min-h-[80px]" />
               </div>
 
               {/* Pagination */}
