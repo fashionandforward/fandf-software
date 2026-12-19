@@ -4,17 +4,31 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Award,
+  BarChart3,
+  CalendarCheck,
   ChevronDown,
+  ClipboardList,
   Database,
   Download,
+  FileText,
+  IdCard,
   LogOut,
   Menu,
+  Package,
   Printer,
   Receipt,
   RefreshCw,
   Settings,
+  ShieldCheck,
   ShoppingBag,
   ShoppingCart,
+  Sliders,
+  Tags,
+  TrendingUp,
+  Truck,
+  UserCheck,
+  UserPlus,
   Users,
   X,
   Zap,
@@ -22,6 +36,11 @@ import {
 import { NAV_MENUS, type NavMenuItem } from "@/lib/navigation";
 import { loadBusinessSettings } from "@/lib/business-settings";
 import type { SessionPayload } from "@/lib/auth-crypto";
+import { PrinterModal } from "@/components/PrinterModal";
+import {
+  getConnectedPrinter,
+  tryAutoReconnectPrinter,
+} from "@/lib/thermal-printer";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -36,12 +55,33 @@ const MENU_ICONS: Record<NavMenuItem["id"], React.ComponentType<{ className?: st
   settings: Settings,
 };
 
+const SUBMENU_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  "/masters/products": Package,
+  "/masters/categories": Tags,
+  "/masters/brands": Award,
+  "/masters/customers": UserCheck,
+  "/masters/vendors": Truck,
+  "/sales/pos": ShoppingCart,
+  "/sales/list": FileText,
+  "/sales/analytics": BarChart3,
+  "/purchase/purchases": ClipboardList,
+  "/purchase/analysis": TrendingUp,
+  "/employees/add": UserPlus,
+  "/employees": Users,
+  "/employees/attendance": CalendarCheck,
+  "/employees/id-cards": IdCard,
+  "/settings/users-permissions": ShieldCheck,
+  "/settings": Sliders,
+};
+
 export function TopNavbar() {
   const pathname = usePathname();
   const router = useRouter();
   const [openMenuId, setOpenMenuId] = useState<NavMenuItem["id"] | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [printerModalOpen, setPrinterModalOpen] = useState(false);
+  const [printerConnected, setPrinterConnected] = useState(false);
   const [logoUrl, setLogoUrl] = useState<string>("");
   const [sessionUser, setSessionUser] = useState<SessionPayload | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -102,11 +142,20 @@ export function TopNavbar() {
     window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
     window.addEventListener("appinstalled", handleAppInstalled);
 
+    const handlePrinterChanged = () => {
+      setPrinterConnected(Boolean(getConnectedPrinter()));
+    };
+    window.addEventListener("thermal-printer-changed", handlePrinterChanged);
+    void tryAutoReconnectPrinter().then((p) => {
+      if (p) setPrinterConnected(true);
+    });
+
     return () => {
       window.removeEventListener("business-settings-updated", handleSettingsUpdated);
       window.removeEventListener("auth-updated", handleAuthUpdated);
       window.removeEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
       window.removeEventListener("appinstalled", handleAppInstalled);
+      window.removeEventListener("thermal-printer-changed", handlePrinterChanged);
     };
   }, []);
 
@@ -267,6 +316,7 @@ export function TopNavbar() {
                       </div>
                       {menu.items.map((sub) => {
                         const subActive = pathname === sub.href;
+                        const SubIcon = SUBMENU_ICONS[sub.href] ?? FileText;
                         return (
                           <Link
                             key={sub.href}
@@ -275,12 +325,17 @@ export function TopNavbar() {
                               clearCloseTimeout();
                               setOpenMenuId(null);
                             }}
-                            className={`flex items-center justify-between px-3 py-2 text-[13px] transition-colors ${
+                            className={`flex items-center gap-2 px-3 py-2 text-[13px] transition-colors ${
                               subActive
                                 ? "bg-[#F0F9FF] text-[#0369A1] font-semibold border-l-2 border-[#0284C7]"
                                 : "text-slate-700 hover:bg-slate-50 hover:text-slate-900 font-medium"
                             }`}
                           >
+                            <SubIcon
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                subActive ? "text-[#0284C7]" : "text-slate-400"
+                              }`}
+                            />
                             <span>{sub.label}</span>
                           </Link>
                         );
@@ -327,17 +382,20 @@ export function TopNavbar() {
 
         <button
           type="button"
-          title="Print"
-          onClick={() => window.print()}
-          className="hidden sm:flex w-8 h-8 rounded-md bg-white hover:bg-slate-50 border border-slate-200 text-slate-600 items-center justify-center transition-colors cursor-pointer"
+          title="Thermal Printer (USB / Bluetooth)"
+          onClick={() => setPrinterModalOpen(true)}
+          className="relative w-8 h-8 rounded-md bg-white hover:bg-slate-50 border border-slate-200 text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
         >
           <Printer className="w-4 h-4" />
+          {printerConnected && (
+            <span className="w-2 h-2 rounded-full bg-emerald-500 absolute -top-0.5 -right-0.5 ring-2 ring-white" />
+          )}
         </button>
 
         <button
           type="button"
-          title="Refresh"
-          onClick={() => router.refresh()}
+          title="Hard Reload Page"
+          onClick={() => window.location.reload()}
           className="hidden sm:flex w-8 h-8 rounded-md bg-white hover:bg-slate-50 border border-slate-200 text-slate-600 items-center justify-center transition-colors cursor-pointer"
         >
           <RefreshCw className="w-4 h-4" />
@@ -399,18 +457,24 @@ export function TopNavbar() {
                 <div className="divide-y divide-slate-100">
                   {menu.items.map((sub) => {
                     const subActive = pathname === sub.href;
+                    const SubIcon = SUBMENU_ICONS[sub.href] ?? FileText;
                     return (
                       <Link
                         key={sub.href}
                         href={sub.href}
                         onClick={() => setMobileMenuOpen(false)}
-                        className={`block px-3.5 py-2.5 text-[13px] ${
+                        className={`flex items-center gap-2.5 px-3.5 py-2.5 text-[13px] ${
                           subActive
                             ? "bg-[#F0F9FF] text-[#0369A1] font-semibold"
                             : "text-slate-700 hover:bg-slate-50 font-medium"
                         }`}
                       >
-                        {sub.label}
+                        <SubIcon
+                          className={`w-4 h-4 shrink-0 ${
+                            subActive ? "text-[#0284C7]" : "text-slate-400"
+                          }`}
+                        />
+                        <span>{sub.label}</span>
                       </Link>
                     );
                   })}
@@ -431,6 +495,10 @@ export function TopNavbar() {
           )}
         </div>
       )}
+      <PrinterModal
+        open={printerModalOpen}
+        onClose={() => setPrinterModalOpen(false)}
+      />
     </header>
   );
 }

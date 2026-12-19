@@ -39,6 +39,8 @@ import {
 import { getDb } from "@/lib/firebase";
 import { CustomSelect } from "@/components/CustomSelect";
 import { CustomDatePicker } from "@/components/CustomDatePicker";
+import { loadBusinessSettings } from "@/lib/business-settings";
+import { printReceiptToConnectedPrinter } from "@/lib/thermal-printer";
 import {
   allocateDailySequence,
   formatPurchaseId,
@@ -519,6 +521,33 @@ export function PosWorkspace() {
       const resolvedName =
         selectedCustomer?.name ?? (customerQuery.trim() || "Customer");
 
+      // Auto-print to connected USB/Bluetooth thermal printer if available
+      try {
+        const bizSettings = await loadBusinessSettings();
+        const [yy, mm, dd] = invoiceDateIso.split("-").map(Number);
+        const dateFormatted = `${String(dd || 1).padStart(2, "0")}-${String(
+          mm || 1
+        ).padStart(2, "0")}-${yy}`;
+        await printReceiptToConnectedPrinter(
+          {
+            invoiceNo: finalInvoiceNo,
+            dateText: dateFormatted,
+            customerName: resolvedName,
+            customerPhone: resolvedPhone,
+            paymentMode,
+            subTotal,
+            totalDiscount: totalDiscountSaved,
+            roundOff,
+            netAmount,
+            totalUnits,
+            lines,
+          },
+          bizSettings
+        );
+      } catch {
+        // Non-blocking if printer isn't connected
+      }
+
       let whatsappNote = "";
       if (resolvedPhone.replace(/\D/g, "").length >= 10) {
         try {
@@ -968,10 +997,10 @@ export function PosWorkspace() {
           </div>
         )}
 
-        {/* Split Workspace: Left (72%) Billing Grid, Right (28%) Summary & Payment */}
-        <div className="flex-1 grid grid-cols-1 xl:grid-cols-12 gap-2 min-h-0">
+        {/* Split Workspace: Left Billing Grid, Right (360px) Summary & Payment */}
+        <div className="flex-1 grid grid-cols-1 xl:grid-cols-[1fr_360px] gap-2 min-h-0">
           {/* Left Workspace */}
-          <div className="xl:col-span-9 flex flex-col gap-2 min-h-0">
+          <div className="flex flex-col gap-2 min-h-0">
             {/* Product / Barcode Search Strip */}
             <div className="bg-white border border-slate-200 rounded-md px-3 py-1.5 flex flex-wrap items-center gap-2 shadow-2xs shrink-0">
               <span className="text-[12px] font-semibold text-[#B8450E] whitespace-nowrap">
@@ -1329,7 +1358,7 @@ export function PosWorkspace() {
           </div>
 
           {/* Right Sidebar: Bill Summary + Payment + Settle */}
-          <div className="xl:col-span-3 flex flex-col gap-2 min-h-0">
+          <div className="flex flex-col gap-2 min-h-0">
             {/* Bill Summary Card */}
             <div className="bg-white border border-slate-200 rounded-md overflow-hidden shadow-2xs">
               <div className="bg-[#7BC0E8] px-3 py-1.5 border-b border-[#63AEDB] flex items-center justify-between">
@@ -1519,11 +1548,11 @@ export function PosWorkspace() {
             </div>
 
             {/* Bottom Settle Action Buttons */}
-            <div className="grid grid-cols-3 gap-1.5 mt-auto">
+            <div className="flex items-center gap-1.5 mt-auto">
               <button
                 type="button"
                 onClick={handleClearBill}
-                className="h-10 px-2 rounded-md bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-[11.5px] font-semibold flex flex-col items-center justify-center leading-tight cursor-pointer"
+                className="h-10 px-3 rounded-md bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-[11.5px] font-semibold flex flex-col items-center justify-center leading-tight shrink-0 cursor-pointer"
               >
                 <span>Clear</span>
                 <span className="text-[9.5px] text-slate-400">(Alt+Del)</span>
@@ -1532,7 +1561,7 @@ export function PosWorkspace() {
               <button
                 type="button"
                 onClick={() => void handleHoldDraft()}
-                className="h-10 px-2 rounded-md bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[#15803D] text-[11.5px] font-semibold flex flex-col items-center justify-center leading-tight cursor-pointer"
+                className="h-10 px-3 rounded-md bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[#15803D] text-[11.5px] font-semibold flex flex-col items-center justify-center leading-tight shrink-0 cursor-pointer"
               >
                 <span>Hold / Draft</span>
                 <span className="text-[9.5px] text-emerald-700/70">(F9)</span>
@@ -1542,9 +1571,9 @@ export function PosWorkspace() {
                 type="button"
                 disabled={settling}
                 onClick={() => void handleSettleAndPrint()}
-                className="h-10 px-2 rounded-md bg-[#15803D] hover:bg-[#166534] text-white text-[11.5px] font-bold flex flex-col items-center justify-center leading-tight shadow-xs cursor-pointer disabled:opacity-60"
+                className="flex-1 min-w-0 h-10 px-3 rounded-md bg-[#15803D] hover:bg-[#166534] text-white text-[12px] font-bold flex flex-col items-center justify-center leading-tight shadow-xs cursor-pointer disabled:opacity-60"
               >
-                <span>
+                <span className="truncate">
                   {settling ? "Settling..." : `Settle & Print (₹${netAmount})`}
                 </span>
                 <span className="text-[9.5px] text-emerald-100">(Shift+Enter)</span>
