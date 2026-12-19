@@ -38,6 +38,7 @@ import {
   X,
 } from "lucide-react";
 import { getDb } from "@/lib/firebase";
+import { CustomSelect, type CustomSelectOption } from "@/components/CustomSelect";
 import {
   downloadSampleCsvFile,
   downloadSampleExcelFile,
@@ -56,7 +57,8 @@ export interface MasterField {
   subLabel?: string;
   placeholder?: string;
   required?: boolean;
-  type?: "text" | "number" | "email" | "tel";
+  type?: "text" | "number" | "email" | "tel" | "select";
+  lookupCollection?: MasterCollectionKey;
   colSpan?: 1 | 2;
 }
 
@@ -102,6 +104,7 @@ export function MasterCrudPage({
   const [rows, setRows] = useState<MasterRecord[]>([]);
   const [totalCount, setTotalCount] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(true);
+  const [lookupOptions, setLookupOptions] = useState<Record<string, CustomSelectOption[]>>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -180,6 +183,30 @@ export function MasterCrudPage({
     }
 
     const loadInitial = async () => {
+      const selectFields = fields.filter((f) => f.type === "select" && f.lookupCollection);
+      if (selectFields.length > 0) {
+        const nextMap: Record<string, CustomSelectOption[]> = {};
+        await Promise.all(
+          selectFields.map(async (f) => {
+            if (!f.lookupCollection) return;
+            try {
+              const snap = await getDocs(
+                query(collection(db, f.lookupCollection), orderBy("name", "asc"), limit(500))
+              );
+              nextMap[f.key] = snap.docs
+                .map((d) => {
+                  const name = String(d.data().name ?? "").trim();
+                  return { value: name, label: name };
+                })
+                .filter((o) => o.value !== "");
+            } catch (err) {
+              console.error(`Failed to load lookup ${f.lookupCollection}:`, err);
+            }
+          })
+        );
+        if (active) setLookupOptions(nextMap);
+      }
+
       await fetchPage(0, null);
       if (!active) return;
     };
@@ -188,7 +215,7 @@ export function MasterCrudPage({
     return () => {
       active = false;
     };
-  }, [fetchPage]);
+  }, [fetchPage, fields]);
 
   const handleRefresh = () => {
     setLoading(true);
@@ -546,19 +573,35 @@ export function MasterCrudPage({
                     {field.label}
                     {field.required && <span className="text-red-600 ml-0.5">*</span>}
                   </label>
-                  <input
-                    type={field.type ?? "text"}
-                    value={formValues[field.key] ?? ""}
-                    onChange={(e) =>
-                      setFormValues((prev) => ({
-                        ...prev,
-                        [field.key]: e.target.value,
-                      }))
-                    }
-                    placeholder={field.placeholder ?? `Enter ${field.label.toLowerCase()}...`}
-                    required={field.required}
-                    className="w-full h-9 px-2.5 text-[13px] bg-white border border-slate-300 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0284C7] focus:ring-1 focus:ring-[#0284C7]"
-                  />
+                  {field.type === "select" ? (
+                    <CustomSelect
+                      value={formValues[field.key] ?? ""}
+                      onChange={(val) =>
+                        setFormValues((prev) => ({
+                          ...prev,
+                          [field.key]: val,
+                        }))
+                      }
+                      searchable
+                      placeholder={field.placeholder ?? `Select ${field.label.toLowerCase()}...`}
+                      options={lookupOptions[field.key] ?? []}
+                      buttonClassName="h-9 px-2.5 bg-white border-slate-300 text-[13px] text-slate-900 focus:border-[#0284C7]"
+                    />
+                  ) : (
+                    <input
+                      type={field.type ?? "text"}
+                      value={formValues[field.key] ?? ""}
+                      onChange={(e) =>
+                        setFormValues((prev) => ({
+                          ...prev,
+                          [field.key]: e.target.value,
+                        }))
+                      }
+                      placeholder={field.placeholder ?? `Enter ${field.label.toLowerCase()}...`}
+                      required={field.required}
+                      className="w-full h-9 px-2.5 text-[13px] bg-white border border-slate-300 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0284C7] focus:ring-1 focus:ring-[#0284C7]"
+                    />
+                  )}
                 </div>
               ))}
             </div>

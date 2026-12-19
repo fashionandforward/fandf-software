@@ -11,12 +11,27 @@ export default function ProductMasterPage() {
       detailHrefBase="/masters/products"
       fields={[
         {
+          key: "shortCode",
+          label: "Short Code",
+          subLabel: "sc",
+          placeholder: "e.g. FCS01",
+          required: true,
+        },
+        {
           key: "name",
           label: "Product Name",
           subLabel: "item",
           placeholder: "Enter product name...",
           required: true,
-          colSpan: 2,
+        },
+        {
+          key: "category",
+          label: "Category",
+          subLabel: "group",
+          type: "select",
+          lookupCollection: "categories",
+          placeholder: "Select category...",
+          required: true,
         },
         {
           key: "hsnCode",
