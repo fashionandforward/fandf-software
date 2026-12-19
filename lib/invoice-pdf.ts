@@ -108,12 +108,51 @@ function numberToIndianWords(num: number): string {
 }
 
 /**
- * Reliable cross-platform PDF download for iOS Safari, macOS Safari, Android, and Windows.
+ * Reliable cross-platform PDF download for iOS (Safari & WhatsApp WebView),
+ * macOS, Android, and Windows.
  */
 function triggerPdfDownload(doc: jsPDF, filename: string) {
   const blob = doc.output("blob");
-  const blobUrl = URL.createObjectURL(blob);
+  const isIOS =
+    typeof navigator !== "undefined" &&
+    (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
 
+  if (isIOS) {
+    // 1. Try native iOS Share Sheet with PDF File (best UX on iOS Safari & WKWebView)
+    try {
+      const file = new File([blob], filename, { type: "application/pdf" });
+      if (
+        typeof navigator.canShare === "function" &&
+        navigator.canShare({ files: [file] })
+      ) {
+        void navigator
+          .share({ files: [file], title: filename })
+          .catch((err: unknown) => {
+            if (err instanceof Error && err.name === "AbortError") return;
+            const fallbackUrl = URL.createObjectURL(blob);
+            window.location.assign(fallbackUrl);
+          });
+        return;
+      }
+    } catch {
+      // Fall through to QuickLook URL navigation
+    }
+
+    // 2. Fallback for iOS browsers without Web Share File support: open PDF in viewer
+    const blobUrl = URL.createObjectURL(blob);
+    const opened = window.open(blobUrl, "_blank");
+    if (!opened) {
+      window.location.assign(blobUrl);
+    }
+    setTimeout(() => {
+      URL.revokeObjectURL(blobUrl);
+    }, 60000);
+    return;
+  }
+
+  // Android, Windows, macOS Desktop
+  const blobUrl = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = blobUrl;
   link.download = filename;
@@ -123,7 +162,6 @@ function triggerPdfDownload(doc: jsPDF, filename: string) {
   link.click();
   document.body.removeChild(link);
 
-  // Delay revoking so iOS & macOS Safari finish reading the blob stream
   setTimeout(() => {
     URL.revokeObjectURL(blobUrl);
   }, 60000);
