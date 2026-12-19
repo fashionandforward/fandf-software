@@ -1,5 +1,23 @@
-import { ModuleRouteView } from "@/components/ModuleRouteView";
+import { MasterCrudPage } from "@/components/MasterCrudPage";
 
 export default function BrandMasterPage() {
-  return <ModuleRouteView href="/masters/brands" />;
+  return (
+    <MasterCrudPage
+      menuLabel="Masters"
+      title="Brand Master"
+      singularTitle="Brand"
+      unitLabel="brands"
+      collectionName="brands"
+      fields={[
+        {
+          key: "name",
+          label: "Brand Name",
+          subLabel: "name",
+          placeholder: "Enter brand name...",
+          required: true,
+          colSpan: 2,
+        },
+      ]}
+    />
+  );
 }

@@ -1,5 +1,30 @@
-import { ModuleRouteView } from "@/components/ModuleRouteView";
+import { MasterCrudPage } from "@/components/MasterCrudPage";
 
 export default function ProductMasterPage() {
-  return <ModuleRouteView href="/masters/products" />;
+  return (
+    <MasterCrudPage
+      menuLabel="Masters"
+      title="Product Master"
+      singularTitle="Product"
+      unitLabel="products"
+      collectionName="products"
+      fields={[
+        {
+          key: "name",
+          label: "Product Name",
+          subLabel: "item",
+          placeholder: "Enter product name...",
+          required: true,
+          colSpan: 2,
+        },
+        {
+          key: "hsnCode",
+          label: "HSN Code",
+          subLabel: "tax",
+          placeholder: "Enter HSN code...",
+          required: true,
+        },
+      ]}
+    />
+  );
 }
