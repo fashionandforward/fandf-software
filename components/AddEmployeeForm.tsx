@@ -12,6 +12,8 @@ import {
   Users,
 } from "lucide-react";
 import { getDb } from "@/lib/firebase";
+import { CustomSelect } from "@/components/CustomSelect";
+import { CustomDatePicker } from "@/components/CustomDatePicker";
 
 const EMPLOYEE_ROLES = [
   "Sales Executive",
@@ -192,17 +194,12 @@ export function AddEmployeeForm() {
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                   Role / Designation <span className="text-red-600">*</span>
                 </label>
-                <select
+                <CustomSelect
                   value={role}
-                  onChange={(e) => setRole(e.target.value)}
-                  className="w-full h-9 px-2.5 text-[13px] bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:border-[#0284C7]"
-                >
-                  {EMPLOYEE_ROLES.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setRole}
+                  options={EMPLOYEE_ROLES.map((r) => ({ value: r, label: r }))}
+                  buttonClassName="h-9 px-2.5 bg-white border-slate-300 text-[13px] text-slate-900 focus:border-[#0284C7]"
+                />
               </div>
 
               <div>
@@ -222,11 +219,11 @@ export function AddEmployeeForm() {
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                   Joining Date
                 </label>
-                <input
-                  type="date"
+                <CustomDatePicker
                   value={joiningDate}
-                  onChange={(e) => setJoiningDate(e.target.value)}
-                  className="w-full h-9 px-2.5 text-[13px] bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:border-[#0284C7]"
+                  onChange={setJoiningDate}
+                  placeholder="Select joining date..."
+                  buttonClassName="h-9 px-2.5 bg-white border-slate-300 text-[13px] text-slate-900 focus:border-[#0284C7]"
                 />
               </div>
 
@@ -248,14 +245,15 @@ export function AddEmployeeForm() {
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                   Status
                 </label>
-                <select
+                <CustomSelect
                   value={status}
-                  onChange={(e) => setStatus(e.target.value as "Active" | "Inactive")}
-                  className="w-full h-9 px-2.5 text-[13px] bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:border-[#0284C7]"
-                >
-                  <option value="Active">Active</option>
-                  <option value="Inactive">Inactive</option>
-                </select>
+                  onChange={(val) => setStatus(val as "Active" | "Inactive")}
+                  options={[
+                    { value: "Active", label: "Active" },
+                    { value: "Inactive", label: "Inactive" },
+                  ]}
+                  buttonClassName="h-9 px-2.5 bg-white border-slate-300 text-[13px] text-slate-900 focus:border-[#0284C7]"
+                />
               </div>
 
               <div className="sm:col-span-2 lg:col-span-3">

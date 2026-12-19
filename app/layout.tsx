@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { TopNavbar } from "@/components/TopNavbar";
+import { GlobalInputGuards } from "@/components/GlobalInputGuards";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -26,6 +27,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col bg-[#F4F6F9] text-slate-900">
+        <GlobalInputGuards />
         <Suspense fallback={<div className="h-12 bg-white border-b border-slate-200" />}>
           <TopNavbar />
         </Suspense>

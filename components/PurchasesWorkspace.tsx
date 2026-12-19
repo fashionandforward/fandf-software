@@ -30,6 +30,7 @@ import {
   ShoppingCart,
 } from "lucide-react";
 import { getDb } from "@/lib/firebase";
+import { CustomSelect } from "@/components/CustomSelect";
 import {
   allocateDailySequence,
   formatBarcodeId,
@@ -549,57 +550,42 @@ export function PurchasesWorkspace() {
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                   Vendor <span className="text-red-600">*</span>
                 </label>
-                <select
+                <CustomSelect
                   value={vendorId}
-                  onChange={(e) => setVendorId(e.target.value)}
-                  required
-                  className="w-full h-9 px-2.5 text-[13px] bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:border-[#0284C7]"
-                >
-                  <option value="">Select vendor...</option>
-                  {vendors.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setVendorId}
+                  searchable
+                  placeholder="Select vendor..."
+                  options={vendors.map((v) => ({ value: v.id, label: v.name }))}
+                  buttonClassName="h-9 px-2.5 bg-white border-slate-300 text-[13px] text-slate-900 focus:border-[#0284C7]"
+                />
               </div>
 
               <div>
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                   Product <span className="text-red-600">*</span>
                 </label>
-                <select
+                <CustomSelect
                   value={productId}
-                  onChange={(e) => setProductId(e.target.value)}
-                  required
-                  className="w-full h-9 px-2.5 text-[13px] bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:border-[#0284C7]"
-                >
-                  <option value="">Select product...</option>
-                  {products.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setProductId}
+                  searchable
+                  placeholder="Select product..."
+                  options={products.map((p) => ({ value: p.id, label: p.name }))}
+                  buttonClassName="h-9 px-2.5 bg-white border-slate-300 text-[13px] text-slate-900 focus:border-[#0284C7]"
+                />
               </div>
 
               <div>
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                   Brand <span className="text-red-600">*</span>
                 </label>
-                <select
+                <CustomSelect
                   value={brandId}
-                  onChange={(e) => setBrandId(e.target.value)}
-                  required
-                  className="w-full h-9 px-2.5 text-[13px] bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:border-[#0284C7]"
-                >
-                  <option value="">Select brand...</option>
-                  {brands.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setBrandId}
+                  searchable
+                  placeholder="Select brand..."
+                  options={brands.map((b) => ({ value: b.id, label: b.name }))}
+                  buttonClassName="h-9 px-2.5 bg-white border-slate-300 text-[13px] text-slate-900 focus:border-[#0284C7]"
+                />
               </div>
 
               <div>
