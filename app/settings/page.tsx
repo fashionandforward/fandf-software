@@ -1,5 +1,5 @@
-import { ModuleRouteView } from "@/components/ModuleRouteView";
+import { SettingsWorkspace } from "@/components/SettingsWorkspace";
 
 export default function SettingsPage() {
-  return <ModuleRouteView href="/settings" />;
+  return <SettingsWorkspace />;
 }

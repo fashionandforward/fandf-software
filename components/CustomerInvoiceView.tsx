@@ -23,6 +23,12 @@ import {
 } from "lucide-react";
 import { getDb } from "@/lib/firebase";
 import {
+  DEFAULT_BUSINESS_SETTINGS,
+  loadBusinessSettings,
+  preloadImageAsDataUrl,
+  type BusinessSettings,
+} from "@/lib/business-settings";
+import {
   downloadA4InvoicePdf,
   downloadThermalInvoicePdf,
   type InvoiceData,
@@ -36,12 +42,21 @@ function formatDateKey(dateKey: string): string {
 
 export function CustomerInvoiceView({ invoiceId }: { invoiceId: string }) {
   const [invoice, setInvoice] = useState<InvoiceData | null>(null);
+  const [settings, setSettings] = useState<BusinessSettings>(DEFAULT_BUSINESS_SETTINGS);
+  const [logoDataUrl, setLogoDataUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [downloading, setDownloading] = useState<"a4" | "thermal" | null>(null);
 
   useEffect(() => {
     const fetchInvoice = async () => {
+      const biz = await loadBusinessSettings();
+      setSettings(biz);
+      if (biz.logoUrl) {
+        const dataUrl = await preloadImageAsDataUrl(biz.logoUrl);
+        setLogoDataUrl(dataUrl);
+      }
+
       const db = getDb();
       if (!db) {
         setErrorMsg("Database is not configured.");
@@ -108,7 +123,7 @@ export function CustomerInvoiceView({ invoiceId }: { invoiceId: string }) {
     if (!invoice) return;
     setDownloading("a4");
     try {
-      downloadA4InvoicePdf(invoice);
+      downloadA4InvoicePdf(invoice, { settings, logoDataUrl });
     } finally {
       setDownloading(null);
     }
@@ -118,7 +133,7 @@ export function CustomerInvoiceView({ invoiceId }: { invoiceId: string }) {
     if (!invoice) return;
     setDownloading("thermal");
     try {
-      downloadThermalInvoicePdf(invoice);
+      downloadThermalInvoicePdf(invoice, { settings, logoDataUrl });
     } finally {
       setDownloading(null);
     }

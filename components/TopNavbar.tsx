@@ -16,6 +16,7 @@ import {
   Zap,
 } from "lucide-react";
 import { NAV_MENUS, type NavMenuItem } from "@/lib/navigation";
+import { loadBusinessSettings } from "@/lib/business-settings";
 
 const MENU_ICONS: Record<NavMenuItem["id"], React.ComponentType<{ className?: string }>> = {
   masters: Database,
@@ -29,8 +30,25 @@ export function TopNavbar() {
   const pathname = usePathname();
   const router = useRouter();
   const [openMenuId, setOpenMenuId] = useState<NavMenuItem["id"] | null>(null);
+  const [logoUrl, setLogoUrl] = useState<string>("");
   const navRef = useRef<HTMLDivElement>(null);
   const closeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const syncLogo = async () => {
+      const settings = await loadBusinessSettings();
+      setLogoUrl(settings.logoUrl || "");
+    };
+    void syncLogo();
+
+    const handleUpdated = () => {
+      void syncLogo();
+    };
+    window.addEventListener("business-settings-updated", handleUpdated);
+    return () => {
+      window.removeEventListener("business-settings-updated", handleUpdated);
+    };
+  }, []);
 
   const clearCloseTimeout = () => {
     if (closeTimeoutRef.current) {
@@ -83,14 +101,25 @@ export function TopNavbar() {
       ref={navRef}
       className="h-12 bg-white border-b border-slate-200 px-3 flex items-center justify-between sticky top-0 z-50 select-none"
     >
-      {/* Left: Brand icon + Main Menus */}
+      {/* Left: Brand logo (no border/outline) + Main Menus */}
       <div className="flex items-center gap-1.5">
         <Link
           href="/sales/pos"
           title="F&F Retail ERP"
-          className="w-8 h-8 rounded-md bg-[#EF4444] hover:bg-[#DC2626] flex items-center justify-center text-white shrink-0 mr-1.5 transition-colors shadow-xs"
+          className="flex items-center justify-center shrink-0 mr-1.5 outline-none border-none focus:outline-none"
         >
-          <Zap className="w-4 h-4 fill-white" />
+          {logoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={logoUrl}
+              alt="Logo"
+              className="h-8 w-auto max-w-[120px] object-contain border-0 outline-none"
+            />
+          ) : (
+            <span className="w-8 h-8 rounded-md bg-[#EF4444] hover:bg-[#DC2626] flex items-center justify-center text-white transition-colors">
+              <Zap className="w-4 h-4 fill-white" />
+            </span>
+          )}
         </Link>
 
         <nav className="flex items-center gap-1" aria-label="Main Navigation">

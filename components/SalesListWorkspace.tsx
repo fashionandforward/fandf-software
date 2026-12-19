@@ -39,6 +39,12 @@ import {
 import { getDb } from "@/lib/firebase";
 import { CustomSelect } from "@/components/CustomSelect";
 import {
+  DEFAULT_BUSINESS_SETTINGS,
+  loadBusinessSettings,
+  preloadImageAsDataUrl,
+  type BusinessSettings,
+} from "@/lib/business-settings";
+import {
   downloadA4InvoicePdf,
   downloadThermalInvoicePdf,
   type InvoiceData,
@@ -134,6 +140,10 @@ export function SalesListWorkspace() {
   const [totalAllCount, setTotalAllCount] = useState(0);
   const [filteredCount, setFilteredCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [bizSettings, setBizSettings] = useState<BusinessSettings>(
+    DEFAULT_BUSINESS_SETTINGS
+  );
+  const [logoDataUrl, setLogoDataUrl] = useState<string | null>(null);
 
   const [searchTerm, setSearchTerm] = useState("");
   const [paymentFilter, setPaymentFilter] = useState("ALL");
@@ -260,6 +270,12 @@ export function SalesListWorkspace() {
 
   useEffect(() => {
     const init = async () => {
+      const biz = await loadBusinessSettings();
+      setBizSettings(biz);
+      if (biz.logoUrl) {
+        const dataUrl = await preloadImageAsDataUrl(biz.logoUrl);
+        setLogoDataUrl(dataUrl);
+      }
       await fetchPage(0, null);
     };
     void init();
@@ -584,7 +600,12 @@ export function SalesListWorkspace() {
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => downloadA4InvoicePdf(toInvoiceData(row))}
+                              onClick={() =>
+                                downloadA4InvoicePdf(toInvoiceData(row), {
+                                  settings: bizSettings,
+                                  logoDataUrl,
+                                })
+                              }
                               title="Download A4 Invoice PDF"
                               className="h-7 px-2 rounded bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[#15803D] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                             >
@@ -594,7 +615,12 @@ export function SalesListWorkspace() {
 
                             <button
                               type="button"
-                              onClick={() => downloadThermalInvoicePdf(toInvoiceData(row))}
+                              onClick={() =>
+                                downloadThermalInvoicePdf(toInvoiceData(row), {
+                                  settings: bizSettings,
+                                  logoDataUrl,
+                                })
+                              }
                               title="Download Thermal Receipt PDF"
                               className="h-7 px-2 rounded bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                             >
