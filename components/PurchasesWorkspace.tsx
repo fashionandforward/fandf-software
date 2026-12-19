@@ -812,7 +812,7 @@ export function PurchasesWorkspace() {
           </div>
 
           <div className="flex-1 min-h-0 overflow-auto flex flex-col">
-            <table className="w-full text-left border-collapse">
+            <table className="w-full min-w-[980px] text-left border-collapse">
               <thead className="sticky top-0 z-10">
                 <tr className="bg-[#7BC0E8] border-b border-[#63AEDB] text-slate-900">
                   <th className="py-2 px-3 text-[11px] font-bold uppercase tracking-wider w-10 text-center">

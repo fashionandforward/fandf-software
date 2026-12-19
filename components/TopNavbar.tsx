@@ -8,6 +8,7 @@ import {
   Database,
   Download,
   LogOut,
+  Menu,
   Printer,
   Receipt,
   RefreshCw,
@@ -15,6 +16,7 @@ import {
   ShoppingBag,
   ShoppingCart,
   Users,
+  X,
   Zap,
 } from "lucide-react";
 import { NAV_MENUS, type NavMenuItem } from "@/lib/navigation";
@@ -38,6 +40,7 @@ export function TopNavbar() {
   const pathname = usePathname();
   const router = useRouter();
   const [openMenuId, setOpenMenuId] = useState<NavMenuItem["id"] | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [logoUrl, setLogoUrl] = useState<string>("");
   const [sessionUser, setSessionUser] = useState<SessionPayload | null>(null);
@@ -129,6 +132,17 @@ export function TopNavbar() {
     };
   }, []);
 
+  useEffect(() => {
+    if (mobileMenuOpen) {
+      document.body.style.overflow = "hidden";
+    } else {
+      document.body.style.overflow = "";
+    }
+    return () => {
+      document.body.style.overflow = "";
+    };
+  }, [mobileMenuOpen]);
+
   const visibleMenus = useMemo(() => {
     if (!sessionUser || sessionUser.role === "admin") {
       return NAV_MENUS;
@@ -176,8 +190,17 @@ export function TopNavbar() {
       ref={navRef}
       className="h-12 bg-white border-b border-slate-200 px-3 flex items-center justify-between sticky top-0 z-50 select-none"
     >
-      {/* Left: Brand logo (no border/outline) + Main Menus */}
+      {/* Left: Mobile Hamburger + Brand logo (no border/outline) + Desktop Menus */}
       <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen((prev) => !prev)}
+          aria-label="Toggle Menu"
+          className="lg:hidden w-8 h-8 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center mr-1 cursor-pointer"
+        >
+          {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+        </button>
+
         <Link
           href="/sales/pos"
           title="F&F Retail ERP"
@@ -188,7 +211,7 @@ export function TopNavbar() {
             <img
               src={logoUrl}
               alt="Logo"
-              className="h-8 w-auto max-w-[120px] object-contain border-0 outline-none"
+              className="h-8 w-auto max-w-[110px] object-contain border-0 outline-none"
             />
           ) : (
             <span className="w-8 h-8 rounded-md bg-[#EF4444] hover:bg-[#DC2626] flex items-center justify-center text-white transition-colors">
@@ -197,7 +220,7 @@ export function TopNavbar() {
           )}
         </Link>
 
-        <nav className="flex items-center gap-1" aria-label="Main Navigation">
+        <nav className="hidden lg:flex items-center gap-1" aria-label="Main Navigation">
           {visibleMenus.map((menu) => {
             const Icon = MENU_ICONS[menu.id];
             const active = isMenuActive(menu);
@@ -306,7 +329,7 @@ export function TopNavbar() {
           type="button"
           title="Print"
           onClick={() => window.print()}
-          className="w-8 h-8 rounded-md bg-white hover:bg-slate-50 border border-slate-200 text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
+          className="hidden sm:flex w-8 h-8 rounded-md bg-white hover:bg-slate-50 border border-slate-200 text-slate-600 items-center justify-center transition-colors cursor-pointer"
         >
           <Printer className="w-4 h-4" />
         </button>
@@ -315,7 +338,7 @@ export function TopNavbar() {
           type="button"
           title="Refresh"
           onClick={() => router.refresh()}
-          className="w-8 h-8 rounded-md bg-white hover:bg-slate-50 border border-slate-200 text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
+          className="hidden sm:flex w-8 h-8 rounded-md bg-white hover:bg-slate-50 border border-slate-200 text-slate-600 items-center justify-center transition-colors cursor-pointer"
         >
           <RefreshCw className="w-4 h-4" />
         </button>
@@ -361,6 +384,53 @@ export function TopNavbar() {
           )}
         </div>
       </div>
+
+      {/* Mobile & Tablet Navigation Drawer */}
+      {mobileMenuOpen && (
+        <div className="lg:hidden fixed inset-x-0 top-12 bottom-0 bg-white z-[60] overflow-y-auto overscroll-contain border-t border-slate-200 p-4 pb-10 flex flex-col gap-3">
+          {visibleMenus.map((menu) => {
+            const Icon = MENU_ICONS[menu.id];
+            return (
+              <div key={menu.id} className="border border-slate-200 rounded-lg overflow-hidden shrink-0">
+                <div className="bg-slate-50 px-3 py-2 border-b border-slate-200 flex items-center gap-2 text-[13px] font-bold text-[#B8450E]">
+                  <Icon className="w-4 h-4" />
+                  <span>{menu.label}</span>
+                </div>
+                <div className="divide-y divide-slate-100">
+                  {menu.items.map((sub) => {
+                    const subActive = pathname === sub.href;
+                    return (
+                      <Link
+                        key={sub.href}
+                        href={sub.href}
+                        onClick={() => setMobileMenuOpen(false)}
+                        className={`block px-3.5 py-2.5 text-[13px] ${
+                          subActive
+                            ? "bg-[#F0F9FF] text-[#0369A1] font-semibold"
+                            : "text-slate-700 hover:bg-slate-50 font-medium"
+                        }`}
+                      >
+                        {sub.label}
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+
+          {installPrompt && (
+            <button
+              type="button"
+              onClick={() => void handleInstallClick()}
+              className="w-full h-10 rounded-lg bg-sky-50 border border-sky-200 text-[#0369A1] text-[13px] font-semibold flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              <span>Install App</span>
+            </button>
+          )}
+        </div>
+      )}
     </header>
   );
 }

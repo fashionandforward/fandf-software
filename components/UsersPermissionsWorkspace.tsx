@@ -517,7 +517,7 @@ export function UsersPermissionsWorkspace() {
         {/* Users Table (unified POS-style UI) */}
         <div className="bg-white border border-slate-200 rounded-md overflow-hidden shadow-2xs flex-1 flex flex-col min-h-0">
           <div className="flex-1 min-h-0 overflow-auto flex flex-col">
-            <table className="w-full text-left border-collapse">
+            <table className="w-full min-w-[720px] text-left border-collapse">
               <thead className="sticky top-0 z-10">
                 <tr className="bg-[#7BC0E8] border-b border-[#63AEDB] text-slate-900 text-[11px] font-bold uppercase">
                   <th className="py-2 px-3 w-12 text-center">#</th>

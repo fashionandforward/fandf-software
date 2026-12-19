@@ -154,12 +154,12 @@ export function CustomerInvoiceView({ invoiceId }: { invoiceId: string }) {
           </div>
 
           {invoice && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={handleDownloadA4}
                 disabled={downloading !== null}
-                className="h-9 px-3.5 rounded-md bg-white hover:bg-slate-50 text-slate-900 text-[12.5px] font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-60"
+                className="flex-1 sm:flex-none justify-center h-9 px-3.5 rounded-md bg-white hover:bg-slate-50 text-slate-900 text-[12.5px] font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-60"
               >
                 {downloading === "a4" ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -173,7 +173,7 @@ export function CustomerInvoiceView({ invoiceId }: { invoiceId: string }) {
                 type="button"
                 onClick={handleDownloadThermal}
                 disabled={downloading !== null}
-                className="h-9 px-3.5 rounded-md bg-[#15803D] hover:bg-[#166534] text-white text-[12.5px] font-bold inline-flex items-center gap-1.5 shadow-xs border border-green-900/20 cursor-pointer disabled:opacity-60"
+                className="flex-1 sm:flex-none justify-center h-9 px-3.5 rounded-md bg-[#15803D] hover:bg-[#166534] text-white text-[12.5px] font-bold inline-flex items-center gap-1.5 shadow-xs border border-green-900/20 cursor-pointer disabled:opacity-60"
               >
                 {downloading === "thermal" ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -249,7 +249,7 @@ export function CustomerInvoiceView({ invoiceId }: { invoiceId: string }) {
 
               {/* Items Table */}
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
+                <table className="w-full min-w-[520px] text-left border-collapse">
                   <thead>
                     <tr className="bg-slate-100 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-700">
                       <th className="py-2 px-3 w-10 text-center">#</th>

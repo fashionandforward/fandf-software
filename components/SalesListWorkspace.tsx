@@ -424,7 +424,7 @@ export function SalesListWorkspace() {
               setPageCursors([null]);
               setPaymentFilter(val);
             }}
-            className="w-44"
+            className="w-full sm:w-44"
             buttonClassName="h-8 px-2.5 bg-white border-slate-300 text-[12.5px] font-medium text-slate-800"
             options={[
               { value: "ALL", label: "All Payment Modes" },
@@ -442,7 +442,7 @@ export function SalesListWorkspace() {
               setPageCursors([null]);
               setDateFilter(val as "TODAY" | "ALL");
             }}
-            className="w-36"
+            className="w-full sm:w-36"
             buttonClassName="h-8 px-2.5 bg-white border-slate-300 text-[12.5px] font-medium text-slate-800"
             options={[
               { value: "TODAY", label: "Today" },
@@ -473,7 +473,7 @@ export function SalesListWorkspace() {
       <div className="flex-1 p-3 flex flex-col min-h-0">
         <div className="bg-white border border-slate-200 rounded-md overflow-hidden shadow-2xs flex-1 flex flex-col min-h-0">
           <div className="flex-1 min-h-0 overflow-auto flex flex-col">
-            <table className="w-full text-left border-collapse">
+            <table className="w-full min-w-[920px] text-left border-collapse">
               <thead className="sticky top-0 z-10">
                 <tr className="bg-[#7BC0E8] border-b border-[#63AEDB] text-slate-900 text-[11px] font-bold uppercase tracking-wider">
                   <th className="py-2 px-3 w-14 text-center">#</th>

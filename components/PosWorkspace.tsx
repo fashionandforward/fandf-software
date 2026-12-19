@@ -775,23 +775,23 @@ export function PosWorkspace() {
       <div className="flex-1 p-2.5 flex flex-col gap-2 min-h-0">
         {/* Top Invoice Header Card */}
         <div className="bg-white border border-slate-200 rounded-md px-3 py-2 shadow-2xs shrink-0">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-x-5 gap-y-1.5 text-[12px]">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-1.5 text-[12px]">
             {/* Row 1 Col 1: Invoice No */}
-            <div className="flex items-center gap-2">
-              <span className="w-28 shrink-0 font-semibold text-[#B8450E] flex items-center gap-1">
-                <span>▸ Invoice No</span>
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-24 sm:w-28 shrink-0 font-semibold text-[#B8450E] flex items-center gap-1">
+                <span className="truncate">▸ Invoice No</span>
                 <span className="ml-auto text-slate-400">:</span>
               </span>
-              <div className="flex-1 flex items-center gap-1">
+              <div className="flex-1 min-w-0 flex items-center gap-1">
                 <input
                   type="text"
                   value={invoiceNo}
                   readOnly
-                  className="flex-1 h-7 px-2.5 bg-slate-100 border border-slate-200 rounded text-[12px] font-semibold text-slate-800"
+                  className="flex-1 min-w-0 h-7 px-2.5 bg-slate-100 border border-slate-200 rounded text-[12px] font-semibold text-slate-800"
                 />
                 <button
                   type="button"
-                  className="h-7 w-7 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 flex items-center justify-center text-slate-600"
+                  className="h-7 w-7 shrink-0 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 flex items-center justify-center text-slate-600"
                 >
                   <MoreHorizontal className="w-3.5 h-3.5" />
                 </button>
@@ -799,10 +799,10 @@ export function PosWorkspace() {
             </div>
 
             {/* Row 1 Col 2: Date */}
-            <div className="flex items-center gap-2">
-              <span className="w-28 shrink-0 font-semibold text-[#B8450E] flex items-center gap-1">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-24 sm:w-28 shrink-0 font-semibold text-[#B8450E] flex items-center gap-1">
                 <span>▸ Date</span>
-                <kbd className="bg-slate-100 border border-slate-300 text-slate-600 text-[10px] px-1 rounded">
+                <kbd className="hidden sm:inline bg-slate-100 border border-slate-300 text-slate-600 text-[10px] px-1 rounded">
                   Alt+Y
                 </kbd>
                 <span className="ml-auto text-slate-400">:</span>
@@ -810,7 +810,7 @@ export function PosWorkspace() {
               <CustomDatePicker
                 value={invoiceDateIso}
                 onChange={setInvoiceDateIso}
-                className="flex-1"
+                className="flex-1 min-w-0"
                 buttonClassName="h-7 px-2.5 bg-white border-slate-300 text-[12px] text-slate-800"
                 rightBadge={
                   <span className="bg-emerald-50 border border-emerald-200 text-[#15803D] text-[10px] font-bold px-1.5 py-0.2 rounded">
@@ -821,10 +821,10 @@ export function PosWorkspace() {
             </div>
 
             {/* Row 1 Col 3: Staff Code (from Employees collection!) */}
-            <div className="flex items-center gap-2">
-              <span className="w-28 shrink-0 font-semibold text-[#B8450E] flex items-center gap-1">
-                <span>Staff Code</span>
-                <kbd className="bg-slate-100 border border-slate-300 text-slate-600 text-[10px] px-1 rounded">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-24 sm:w-28 shrink-0 font-semibold text-[#B8450E] flex items-center gap-1">
+                <span className="truncate">Staff Code</span>
+                <kbd className="hidden sm:inline bg-slate-100 border border-slate-300 text-slate-600 text-[10px] px-1 rounded">
                   F6
                 </kbd>
                 <span className="ml-auto text-slate-400">:</span>
@@ -835,7 +835,7 @@ export function PosWorkspace() {
                 onChange={setDefaultStaffCode}
                 searchable
                 placeholder="Default Staff Code [F6]..."
-                className="flex-1"
+                className="flex-1 min-w-0"
                 buttonClassName="h-7 px-2.5 bg-white border-slate-300 text-[12px] text-slate-800"
                 options={[
                   { value: "", label: "Default Staff Code [F6]..." },
@@ -848,15 +848,15 @@ export function PosWorkspace() {
             </div>
 
             {/* Row 2 Col 1: Customer */}
-            <div className="flex items-center gap-2 relative">
-              <span className="w-28 shrink-0 font-semibold text-[#B8450E] flex items-center gap-1">
+            <div className="flex items-center gap-2 relative min-w-0">
+              <span className="w-24 sm:w-28 shrink-0 font-semibold text-[#B8450E] flex items-center gap-1">
                 <span>Customer</span>
-                <kbd className="bg-slate-100 border border-slate-300 text-slate-600 text-[10px] px-1 rounded">
+                <kbd className="hidden sm:inline bg-slate-100 border border-slate-300 text-slate-600 text-[10px] px-1 rounded">
                   F4
                 </kbd>
                 <span className="ml-auto text-slate-400">:</span>
               </span>
-              <div className="flex-1 flex items-center gap-1 relative">
+              <div className="flex-1 min-w-0 flex items-center gap-1 relative">
                 <input
                   ref={customerInputRef}
                   type="text"
@@ -869,13 +869,13 @@ export function PosWorkspace() {
                     setShowCustomerDropdown(true);
                   }}
                   placeholder="Walk-in / Search customer... [F4]"
-                  className="flex-1 h-7 px-2.5 bg-white border border-slate-300 rounded text-[12px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#0284C7]"
+                  className="flex-1 min-w-0 h-7 px-2.5 bg-white border border-slate-300 rounded text-[12px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#0284C7]"
                 />
                 <button
                   type="button"
                   onClick={() => setShowQuickCustomerModal(true)}
                   title="Quick Add Customer"
-                  className="h-7 px-2 rounded border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-[#15803D] text-[11px] font-bold flex items-center gap-0.5 cursor-pointer"
+                  className="h-7 px-2 shrink-0 rounded border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-[#15803D] text-[11px] font-bold flex items-center gap-0.5 cursor-pointer"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
                   <span>F4</span>
@@ -905,10 +905,10 @@ export function PosWorkspace() {
             </div>
 
             {/* Row 2 Col 2: Phone */}
-            <div className="flex items-center gap-2">
-              <span className="w-28 shrink-0 font-semibold text-[#B8450E] flex items-center gap-1">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-24 sm:w-28 shrink-0 font-semibold text-[#B8450E] flex items-center gap-1">
                 <span>Phone</span>
-                <kbd className="bg-slate-100 border border-slate-300 text-slate-600 text-[10px] px-1 rounded">
+                <kbd className="hidden sm:inline bg-slate-100 border border-slate-300 text-slate-600 text-[10px] px-1 rounded">
                   Alt+N
                 </kbd>
                 <span className="ml-auto text-slate-400">:</span>
@@ -919,15 +919,15 @@ export function PosWorkspace() {
                 value={phoneQuery}
                 onChange={(e) => setPhoneQuery(e.target.value)}
                 placeholder="Enter mobile or search... [Alt+N]"
-                className="flex-1 h-7 px-2.5 bg-white border border-slate-300 rounded text-[12px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#0284C7]"
+                className="flex-1 min-w-0 h-7 px-2.5 bg-white border border-slate-300 rounded text-[12px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#0284C7]"
               />
             </div>
 
             {/* Row 2 Col 3: Payment */}
-            <div className="flex items-center gap-2">
-              <span className="w-28 shrink-0 font-semibold text-[#B8450E] flex items-center gap-1">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-24 sm:w-28 shrink-0 font-semibold text-[#B8450E] flex items-center gap-1">
                 <span>Payment</span>
-                <kbd className="bg-slate-100 border border-slate-300 text-slate-600 text-[10px] px-1 rounded">
+                <kbd className="hidden sm:inline bg-slate-100 border border-slate-300 text-slate-600 text-[10px] px-1 rounded">
                   Alt+5
                 </kbd>
                 <span className="ml-auto text-slate-400">:</span>
@@ -935,7 +935,7 @@ export function PosWorkspace() {
               <CustomSelect
                 value={paymentMode}
                 onChange={(val) => setPaymentMode(val as PaymentMode)}
-                className="flex-1"
+                className="flex-1 min-w-0"
                 buttonClassName="h-7 px-2.5 bg-white border-slate-300 text-[12px] font-semibold text-slate-800"
                 options={[
                   { value: "Cash", label: "Cash (Alt+1)" },
@@ -978,7 +978,7 @@ export function PosWorkspace() {
                 Product / Barcode :
               </span>
 
-              <div className="relative flex-1 min-w-[200px]">
+              <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[180px]">
                 <input
                   ref={barcodeInputRef}
                   type="text"
@@ -1021,7 +1021,7 @@ export function PosWorkspace() {
                 <span>Add (Enter)</span>
               </button>
 
-              <div className="relative flex-1 min-w-[180px]">
+              <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[160px]">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <input
                   ref={searchInputRef}
@@ -1077,9 +1077,9 @@ export function PosWorkspace() {
             </div>
 
             {/* Items Table Container (internal scroll) */}
-            <div className="bg-white border border-slate-200 rounded-md overflow-hidden shadow-2xs flex-1 flex flex-col min-h-0">
+            <div className="bg-white border border-slate-200 rounded-md overflow-hidden shadow-2xs flex-1 flex flex-col min-h-[260px] xl:min-h-0">
               <div className="flex-1 min-h-0 overflow-auto flex flex-col">
-                <table className="w-full text-left border-collapse">
+                <table className="w-full min-w-[780px] text-left border-collapse">
                   <thead className="sticky top-0 z-10">
                     <tr className="bg-[#7BC0E8] border-b border-[#63AEDB] text-slate-900 text-[11px] font-bold">
                       <th className="py-2 px-2.5 w-12 text-center">S.No</th>
