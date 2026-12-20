@@ -39,6 +39,7 @@ import {
 } from "lucide-react";
 import { getDb } from "@/lib/firebase";
 import { CustomSelect, type CustomSelectOption } from "@/components/CustomSelect";
+import { ConfirmDeleteModal } from "@/components/ConfirmDeleteModal";
 import {
   downloadSampleCsvFile,
   downloadSampleExcelFile,
@@ -97,6 +98,8 @@ export function MasterCrudPage({
 
   const [formValues, setFormValues] = useState<Record<string, string>>(initialFormState);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<MasterRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -316,18 +319,21 @@ export function MasterCrudPage({
     setErrorMsg(null);
   };
 
-  const handleDelete = async (id: string) => {
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
     const db = getDb();
     if (!db) return;
+    const id = deleteTarget.id;
+    setDeleting(true);
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
       await deleteDoc(doc(db, collectionName, id));
+      setDeleteTarget(null);
       setSuccessMsg(`${singularTitle} deleted.`);
       if (editingId === id) {
         handleCancelEdit();
       }
-      // If deleting the last row on a later page, go back one page
       if (rows.length === 1 && pageIndex > 0) {
         const prevIndex = pageIndex - 1;
         await fetchPage(prevIndex, pageCursors[prevIndex] ?? null);
@@ -339,6 +345,8 @@ export function MasterCrudPage({
       setErrorMsg(
         err instanceof Error ? err.message : `Failed to delete ${singularTitle.toLowerCase()}.`
       );
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -905,7 +913,7 @@ export function MasterCrudPage({
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleDelete(row.id)}
+                            onClick={() => setDeleteTarget(row)}
                             title={`Delete ${singularTitle}`}
                             className="p-1.5 rounded-md bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 transition-colors cursor-pointer"
                           >
@@ -966,6 +974,19 @@ export function MasterCrudPage({
           </div>
         </div>
       </div>
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        title={`Delete ${singularTitle}`}
+        itemLabel={
+          deleteTarget
+            ? String(deleteTarget[fields[0]?.key] ?? deleteTarget.name ?? singularTitle)
+            : singularTitle
+        }
+        busy={deleting}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => void handleConfirmDelete()}
+      />
     </div>
   );
 }

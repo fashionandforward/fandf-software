@@ -492,7 +492,129 @@ export function PurchasesWorkspace() {
     try {
       if (editingPurchase && isAdmin) {
         const updateBatch = writeBatch(db);
-        updateBatch.update(doc(db, "purchases", editingPurchase.id), {
+        const purchaseRef = doc(db, "purchases", editingPurchase.id);
+        let nextBarcodeEnd = editingPurchase.barcodeEnd;
+
+        // 1. Sync products.stock safely (with exists() checks)
+        if (editingPurchase.productId === productId) {
+          const delta = qtyNum - editingPurchase.quantity;
+          const prodRef = doc(db, "products", productId);
+          const prodSnap = await getDoc(prodRef);
+          if (prodSnap.exists()) {
+            updateBatch.update(prodRef, {
+              ...(delta !== 0 ? { stock: increment(delta) } : {}),
+              lastPurchaseRate: Math.round(perPieceValue * 100) / 100,
+              lastMrp: mrpNum,
+              lastSalePrice: salePriceNum,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        } else {
+          if (editingPurchase.productId && editingPurchase.quantity > 0) {
+            const oldProdRef = doc(db, "products", editingPurchase.productId);
+            const oldProdSnap = await getDoc(oldProdRef);
+            if (oldProdSnap.exists()) {
+              updateBatch.update(oldProdRef, {
+                stock: increment(-editingPurchase.quantity),
+                updatedAt: serverTimestamp(),
+              });
+            }
+          }
+          const newProdRef = doc(db, "products", productId);
+          const newProdSnap = await getDoc(newProdRef);
+          if (newProdSnap.exists()) {
+            updateBatch.update(newProdRef, {
+              stock: increment(qtyNum),
+              lastPurchaseRate: Math.round(perPieceValue * 100) / 100,
+              lastMrp: mrpNum,
+              lastSalePrice: salePriceNum,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+
+        // 2. Sync available barcodes for this purchase
+        const availSnap = await getDocs(
+          query(
+            collection(db, "barcodes"),
+            where("purchaseId", "==", editingPurchase.purchaseId),
+            where("status", "==", "available")
+          )
+        );
+        const availDocs = [...availSnap.docs].sort((a, b) =>
+          String(a.data().barcodeId ?? "").localeCompare(String(b.data().barcodeId ?? ""))
+        );
+
+        const qtyDelta = qtyNum - editingPurchase.quantity;
+        const docsToDelete =
+          qtyDelta < 0 ? availDocs.slice(Math.max(0, availDocs.length + qtyDelta)) : [];
+        const deleteIds = new Set(docsToDelete.map((d) => d.id));
+
+        for (const d of docsToDelete) {
+          updateBatch.delete(d.ref);
+        }
+
+        for (const d of availDocs) {
+          if (deleteIds.has(d.id)) continue;
+          updateBatch.update(d.ref, {
+            invoiceId: invoiceId.trim(),
+            productId,
+            productName,
+            brandId,
+            brandName,
+            vendorId,
+            vendorName,
+            size: size.trim() || "Free Size",
+            color: color.trim() || "Standard",
+            costPerPiece: Math.round(perPieceValue * 100) / 100,
+            mrp: mrpNum,
+            discountType,
+            discountValue: rawDiscNum,
+            discountPercent: discPctNum,
+            salePrice: salePriceNum,
+          });
+        }
+
+        if (qtyDelta > 0) {
+          const extraSeq = await allocateDailySequence(
+            db,
+            "barcode",
+            qtyDelta,
+            editingPurchase.dateKey || todayDateKey
+          );
+          const barcodesCol = collection(db, "barcodes");
+          for (let i = 0; i < qtyDelta; i++) {
+            const barcodeId = formatBarcodeId(
+              extraSeq.dateKey,
+              extraSeq.startSeq + i
+            );
+            nextBarcodeEnd = barcodeId;
+            updateBatch.set(doc(barcodesCol), {
+              barcodeId,
+              dateKey: editingPurchase.dateKey || todayDateKey,
+              purchaseId: editingPurchase.purchaseId,
+              invoiceId: invoiceId.trim(),
+              productId,
+              productName,
+              brandId,
+              brandName,
+              vendorId,
+              vendorName,
+              size: size.trim() || "Free Size",
+              color: color.trim() || "Standard",
+              costPerPiece: Math.round(perPieceValue * 100) / 100,
+              mrp: mrpNum,
+              discountType,
+              discountValue: rawDiscNum,
+              discountPercent: discPctNum,
+              salePrice: salePriceNum,
+              status: "available",
+              createdAt: serverTimestamp(),
+            });
+          }
+        }
+
+        updateBatch.update(purchaseRef, {
           invoiceId: invoiceId.trim(),
           vendorId,
           vendorName,
@@ -510,36 +632,14 @@ export function PurchasesWorkspace() {
           discountValue: rawDiscNum,
           discountPercent: discPctNum,
           billingSalePrice: salePriceNum,
+          barcodeEnd: nextBarcodeEnd,
           updatedAt: serverTimestamp(),
         });
 
-        if (editingPurchase.productId === productId) {
-          const delta = qtyNum - editingPurchase.quantity;
-          updateBatch.update(doc(db, "products", productId), {
-            ...(delta !== 0 ? { stock: increment(delta) } : {}),
-            lastPurchaseRate: Math.round(perPieceValue * 100) / 100,
-            lastMrp: mrpNum,
-            lastSalePrice: salePriceNum,
-            updatedAt: serverTimestamp(),
-          });
-        } else {
-          if (editingPurchase.productId && editingPurchase.quantity > 0) {
-            updateBatch.update(doc(db, "products", editingPurchase.productId), {
-              stock: increment(-editingPurchase.quantity),
-              updatedAt: serverTimestamp(),
-            });
-          }
-          updateBatch.update(doc(db, "products", productId), {
-            stock: increment(qtyNum),
-            lastPurchaseRate: Math.round(perPieceValue * 100) / 100,
-            lastMrp: mrpNum,
-            lastSalePrice: salePriceNum,
-            updatedAt: serverTimestamp(),
-          });
-        }
-
         await updateBatch.commit();
-        setSuccessMsg(`Updated Purchase #${editingPurchase.purchaseId} and synced stock.`);
+        setSuccessMsg(
+          `Updated Purchase #${editingPurchase.purchaseId} and synced stock & barcodes.`
+        );
         resetFormFields();
         setLoading(true);
         await fetchPurchases(pageIndex, pageCursors[pageIndex] ?? null);

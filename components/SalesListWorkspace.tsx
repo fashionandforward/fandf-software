@@ -41,6 +41,7 @@ import {
 } from "lucide-react";
 import { getDb } from "@/lib/firebase";
 import { CustomSelect } from "@/components/CustomSelect";
+import { ConfirmDeleteModal } from "@/components/ConfirmDeleteModal";
 import {
   DEFAULT_BUSINESS_SETTINGS,
   loadBusinessSettings,
@@ -143,6 +144,8 @@ export function SalesListWorkspace() {
   const [totalAllCount, setTotalAllCount] = useState(0);
   const [filteredCount, setFilteredCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [deleteTarget, setDeleteTarget] = useState<SaleRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [bizSettings, setBizSettings] = useState<BusinessSettings>(
     DEFAULT_BUSINESS_SETTINGS
   );
@@ -290,10 +293,12 @@ export function SalesListWorkspace() {
     void fetchPage(0, null);
   };
 
-  const handleDelete = async (row: SaleRecord) => {
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    const row = deleteTarget;
     const db = getDb();
     if (!db) return;
-    setLoading(true);
+    setDeleting(true);
     try {
       const batch = writeBatch(db);
       batch.delete(doc(db, "sales", row.id));
@@ -315,7 +320,6 @@ export function SalesListWorkspace() {
         }
       }
 
-      // Only update barcode & product docs that still exist in Firestore
       await Promise.all([
         ...barcodeIdsToRestore.map(async (bcId) => {
           const bcRef = doc(db, "barcodes", bcId);
@@ -340,10 +344,13 @@ export function SalesListWorkspace() {
       ]);
 
       await batch.commit();
+      setDeleteTarget(null);
+      setLoading(true);
       await fetchPage(pageIndex, pageCursors[pageIndex] ?? null);
     } catch (err) {
       console.error("Failed to delete sale:", err);
-      setLoading(false);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -691,7 +698,7 @@ export function SalesListWorkspace() {
 
                             <button
                               type="button"
-                              onClick={() => void handleDelete(row)}
+                              onClick={() => setDeleteTarget(row)}
                               title="Delete Invoice"
                               className="p-1.5 rounded bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 cursor-pointer"
                             >
@@ -749,6 +756,22 @@ export function SalesListWorkspace() {
           </div>
         </div>
       </div>
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        title="Delete Sales Invoice"
+        itemLabel={deleteTarget ? `Invoice #${deleteTarget.invoiceNo}` : "Invoice"}
+        details={
+          deleteTarget
+            ? `${deleteTarget.customerName} • ${deleteTarget.totalUnits} pcs • ₹${Math.round(
+                deleteTarget.netAmount
+              ).toLocaleString("en-IN")} (Stock & barcodes will be restored)`
+            : undefined
+        }
+        busy={deleting}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => void handleConfirmDelete()}
+      />
     </div>
   );
 }

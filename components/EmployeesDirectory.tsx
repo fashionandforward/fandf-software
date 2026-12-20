@@ -26,6 +26,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { getDb } from "@/lib/firebase";
+import { ConfirmDeleteModal } from "@/components/ConfirmDeleteModal";
 
 const PAGE_SIZE = 24;
 
@@ -44,6 +45,8 @@ export function EmployeesDirectory() {
   const [rows, setRows] = useState<EmployeeRecord[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [deleteTarget, setDeleteTarget] = useState<EmployeeRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [pageIndex, setPageIndex] = useState(0);
   const [pageCursors, setPageCursors] = useState<(QueryDocumentSnapshot<DocumentData> | null)[]>([
@@ -125,12 +128,19 @@ export function EmployeesDirectory() {
     void fetchPage(0, null);
   };
 
-  const handleDelete = async (id: string) => {
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
     const db = getDb();
     if (!db) return;
-    setLoading(true);
-    await deleteDoc(doc(db, "employees", id));
-    await fetchPage(pageIndex, pageCursors[pageIndex] ?? null);
+    setDeleting(true);
+    try {
+      await deleteDoc(doc(db, "employees", deleteTarget.id));
+      setDeleteTarget(null);
+      setLoading(true);
+      await fetchPage(pageIndex, pageCursors[pageIndex] ?? null);
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const handleNextPage = () => {
@@ -302,7 +312,7 @@ export function EmployeesDirectory() {
                       <td className="py-2 px-3 text-right">
                         <button
                           type="button"
-                          onClick={() => handleDelete(emp.id)}
+                          onClick={() => setDeleteTarget(emp)}
                           title="Delete Employee"
                           className="p-1.5 rounded-md bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 transition-colors cursor-pointer"
                         >
@@ -349,6 +359,15 @@ export function EmployeesDirectory() {
           </div>
         </div>
       </div>
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        title="Delete Employee"
+        itemLabel={deleteTarget ? `${deleteTarget.name} (${deleteTarget.staffCode})` : "Employee"}
+        busy={deleting}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => void handleConfirmDelete()}
+      />
     </div>
   );
 }

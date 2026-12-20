@@ -36,6 +36,7 @@ import { getDb } from "@/lib/firebase";
 import { NAV_MENUS } from "@/lib/navigation";
 import { sha256Hex } from "@/lib/hash";
 import { CustomSelect } from "@/components/CustomSelect";
+import { ConfirmDeleteModal } from "@/components/ConfirmDeleteModal";
 
 const PAGE_SIZE = 24;
 
@@ -57,6 +58,8 @@ export function UsersPermissionsWorkspace() {
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingExistingHash, setEditingExistingHash] = useState<string>("");
+  const [deleteTarget, setDeleteTarget] = useState<UserRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const [rows, setRows] = useState<UserRecord[]>([]);
@@ -246,13 +249,21 @@ export function UsersPermissionsWorkspace() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const handleDelete = async (id: string) => {
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
     const db = getDb();
     if (!db) return;
-    setLoading(true);
-    await deleteDoc(doc(db, "users", id));
-    if (editingId === id) resetForm();
-    await fetchPage(pageIndex, pageCursors[pageIndex] ?? null);
+    const id = deleteTarget.id;
+    setDeleting(true);
+    try {
+      await deleteDoc(doc(db, "users", id));
+      if (editingId === id) resetForm();
+      setDeleteTarget(null);
+      setLoading(true);
+      await fetchPage(pageIndex, pageCursors[pageIndex] ?? null);
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const handleNextPage = () => {
@@ -594,7 +605,7 @@ export function UsersPermissionsWorkspace() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => void handleDelete(u.id)}
+                            onClick={() => setDeleteTarget(u)}
                             title="Delete User"
                             className="p-1.5 rounded-md bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 cursor-pointer"
                           >
@@ -642,6 +653,15 @@ export function UsersPermissionsWorkspace() {
           </div>
         </div>
       </div>
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        title="Delete Staff User"
+        itemLabel={deleteTarget ? `${deleteTarget.name} (${deleteTarget.phone})` : "User"}
+        busy={deleting}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => void handleConfirmDelete()}
+      />
     </div>
   );
 }
