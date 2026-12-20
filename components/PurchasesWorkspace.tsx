@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   collection,
+  deleteDoc,
   doc,
   getCountFromServer,
   getDocs,
@@ -13,9 +14,11 @@ import {
   query,
   serverTimestamp,
   startAfter,
+  updateDoc,
   where,
   writeBatch,
   type DocumentData,
+  type QueryConstraint,
   type QueryDocumentSnapshot,
 } from "firebase/firestore";
 import {
@@ -25,12 +28,17 @@ import {
   ChevronRight,
   ExternalLink,
   Loader2,
+  Pencil,
   Plus,
   RefreshCw,
+  Search,
   ShoppingCart,
+  Trash2,
+  X,
 } from "lucide-react";
 import { getDb } from "@/lib/firebase";
 import { CustomSelect } from "@/components/CustomSelect";
+import { CustomDatePicker } from "@/components/CustomDatePicker";
 import {
   allocateDailySequence,
   formatBarcodeId,
@@ -61,6 +69,8 @@ interface PurchaseRecord {
   purchaseAmount: number;
   perPieceValue: number;
   billingMrp: number;
+  discountType: "%" | "₹";
+  discountValue: number;
   discountPercent: number;
   billingSalePrice: number;
   barcodeStart: string;
@@ -71,8 +81,24 @@ interface PurchaseRecord {
 const COMMON_SIZES = ["S", "M", "L", "XL", "XXL", "3XL", "28", "30", "32", "34", "36", "38", "40", "42", "Free Size"];
 const COMMON_COLORS = ["White", "Black", "Navy", "Sky Blue", "Olive", "Khaki", "Charcoal", "Grey", "Maroon", "Beige", "Indigo"];
 
+function isoToDateKey(iso: string): string {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return "";
+  const [y, m, d] = iso.split("-");
+  return `${d}${m}${y}`;
+}
+
+function formatDateKeyDisplay(dateKey: string): string {
+  if (!dateKey || dateKey.length !== 8) return dateKey || "—";
+  return `${dateKey.slice(0, 2)}/${dateKey.slice(2, 4)}/${dateKey.slice(4, 8)}`;
+}
+
 export function PurchasesWorkspace() {
   const todayDateKey = useMemo(() => getTodayDateKey(), []);
+  const todayIso = useMemo(() => {
+    return `${todayDateKey.slice(4, 8)}-${todayDateKey.slice(2, 4)}-${todayDateKey.slice(0, 2)}`;
+  }, [todayDateKey]);
+
+  const [isAdmin, setIsAdmin] = useState(false);
 
   // Dropdown options from Masters
   const [vendors, setVendors] = useState<LookupOption[]>([]);
@@ -80,6 +106,7 @@ export function PurchasesWorkspace() {
   const [brands, setBrands] = useState<LookupOption[]>([]);
 
   // Form fields
+  const [editingPurchase, setEditingPurchase] = useState<PurchaseRecord | null>(null);
   const [invoiceId, setInvoiceId] = useState("");
   const [vendorId, setVendorId] = useState("");
   const [productId, setProductId] = useState("");
@@ -94,12 +121,20 @@ export function PurchasesWorkspace() {
   const [billingSalePrice, setBillingSalePrice] = useState("");
 
   const [saving, setSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<PurchaseRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // Today's purchases table + pagination
+  // Filters: All Time by default, Product selector, Search Invoice ID
+  const [searchTerm, setSearchTerm] = useState("");
+  const [filterProductId, setFilterProductId] = useState("");
+  const [dateFilter, setDateFilter] = useState<"ALL" | "TODAY" | "CUSTOM">("ALL");
+  const [customDateIso, setCustomDateIso] = useState(todayIso);
+
+  // Purchases table + pagination
   const [rows, setRows] = useState<PurchaseRecord[]>([]);
-  const [todayCount, setTodayCount] = useState(0);
+  const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [pageIndex, setPageIndex] = useState(0);
   const [pageCursors, setPageCursors] = useState<(QueryDocumentSnapshot<DocumentData> | null)[]>([
@@ -133,6 +168,22 @@ export function PurchasesWorkspace() {
     }
   };
 
+  const buildFilterConstraints = useCallback((): QueryConstraint[] => {
+    const constraints: QueryConstraint[] = [];
+    if (dateFilter === "TODAY") {
+      constraints.push(where("dateKey", "==", todayDateKey));
+    } else if (dateFilter === "CUSTOM") {
+      const dk = isoToDateKey(customDateIso);
+      if (dk) {
+        constraints.push(where("dateKey", "==", dk));
+      }
+    }
+    if (filterProductId) {
+      constraints.push(where("productId", "==", filterProductId));
+    }
+    return constraints;
+  }, [customDateIso, dateFilter, filterProductId, todayDateKey]);
+
   const loadMasterOptions = useCallback(async () => {
     const db = getDb();
     if (!db) return;
@@ -158,20 +209,19 @@ export function PurchasesWorkspace() {
     }
   }, []);
 
-  const fetchTodayCount = useCallback(async () => {
+  const fetchPurchasesCount = useCallback(async () => {
     const db = getDb();
     if (!db) return 0;
-    const countQuery = query(
-      collection(db, "purchases"),
-      where("dateKey", "==", todayDateKey)
-    );
+    const constraints = buildFilterConstraints();
+    const colRef = collection(db, "purchases");
+    const countQuery = constraints.length > 0 ? query(colRef, ...constraints) : colRef;
     const snap = await getCountFromServer(countQuery);
     const count = snap.data().count;
-    setTodayCount(count);
+    setTotalCount(count);
     return count;
-  }, [todayDateKey]);
+  }, [buildFilterConstraints]);
 
-  const fetchTodayPurchases = useCallback(
+  const fetchPurchases = useCallback(
     async (
       targetPageIndex: number,
       cursor: QueryDocumentSnapshot<DocumentData> | null
@@ -185,38 +235,33 @@ export function PurchasesWorkspace() {
 
       try {
         const colRef = collection(db, "purchases");
+        const constraints = buildFilterConstraints();
         let snapshot;
 
         try {
           const q = cursor
             ? query(
                 colRef,
-                where("dateKey", "==", todayDateKey),
+                ...constraints,
                 orderBy("createdAt", "desc"),
                 startAfter(cursor),
                 limit(PAGE_SIZE)
               )
             : query(
                 colRef,
-                where("dateKey", "==", todayDateKey),
+                ...constraints,
                 orderBy("createdAt", "desc"),
                 limit(PAGE_SIZE)
               );
           snapshot = await getDocs(q);
         } catch {
-          // Fallback if composite index (dateKey + createdAt) is not yet created
           const fallbackQ = cursor
-            ? query(
-                colRef,
-                where("dateKey", "==", todayDateKey),
-                startAfter(cursor),
-                limit(PAGE_SIZE)
-              )
-            : query(colRef, where("dateKey", "==", todayDateKey), limit(PAGE_SIZE));
+            ? query(colRef, ...constraints, startAfter(cursor), limit(PAGE_SIZE))
+            : query(colRef, ...constraints, limit(PAGE_SIZE));
           snapshot = await getDocs(fallbackQ);
         }
 
-        await fetchTodayCount();
+        await fetchPurchasesCount();
 
         const items: PurchaseRecord[] = snapshot.docs
           .map((d) => {
@@ -237,6 +282,10 @@ export function PurchasesWorkspace() {
               purchaseAmount: Number(data.purchaseAmount ?? 0),
               perPieceValue: Number(data.perPieceValue ?? 0),
               billingMrp: Number(data.billingMrp ?? 0),
+              discountType: (data.discountType === "₹" ? "₹" : "%") as "%" | "₹",
+              discountValue: Number(
+                data.discountValue ?? data.discountPercent ?? 0
+              ),
               discountPercent: Number(data.discountPercent ?? 0),
               billingSalePrice: Number(data.billingSalePrice ?? 0),
               barcodeStart: String(data.barcodeStart ?? ""),
@@ -253,29 +302,35 @@ export function PurchasesWorkspace() {
           snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null
         );
       } catch (err) {
-        console.error("Error fetching today's purchases:", err);
+        console.error("Error fetching purchases:", err);
         setErrorMsg(
-          err instanceof Error ? err.message : "Failed to load today's purchases."
+          err instanceof Error ? err.message : "Failed to load purchases."
         );
       } finally {
         setLoading(false);
       }
     },
-    [fetchTodayCount, todayDateKey]
+    [buildFilterConstraints, fetchPurchasesCount]
   );
 
   useEffect(() => {
     const init = async () => {
-      await Promise.all([loadMasterOptions(), fetchTodayPurchases(0, null)]);
+      try {
+        const authRes = await fetch("/api/auth/me").then((r) => r.json());
+        setIsAdmin((authRes as { user?: { role?: string } })?.user?.role === "admin");
+      } catch {
+        setIsAdmin(false);
+      }
+      await Promise.all([loadMasterOptions(), fetchPurchases(0, null)]);
     };
     void init();
-  }, [loadMasterOptions, fetchTodayPurchases]);
+  }, [loadMasterOptions, fetchPurchases]);
 
   const handleRefresh = () => {
     setLoading(true);
     setPageCursors([null]);
     void loadMasterOptions();
-    void fetchTodayPurchases(0, null);
+    void fetchPurchases(0, null);
   };
 
   const handleNextPage = () => {
@@ -285,7 +340,7 @@ export function PurchasesWorkspace() {
     const updatedCursors = [...pageCursors];
     updatedCursors[nextIndex] = lastVisibleDoc;
     setPageCursors(updatedCursors);
-    void fetchTodayPurchases(nextIndex, lastVisibleDoc);
+    void fetchPurchases(nextIndex, lastVisibleDoc);
   };
 
   const handlePrevPage = () => {
@@ -293,7 +348,68 @@ export function PurchasesWorkspace() {
     setLoading(true);
     const prevIndex = pageIndex - 1;
     const prevCursor = pageCursors[prevIndex] ?? null;
-    void fetchTodayPurchases(prevIndex, prevCursor);
+    void fetchPurchases(prevIndex, prevCursor);
+  };
+
+  const resetFormFields = () => {
+    setEditingPurchase(null);
+    setProductId("");
+    setBrandId("");
+    setSize("");
+    setColor("");
+    setQuantity("1");
+    setPurchaseAmount("");
+    setBillingMrp("");
+    setDiscountType("%");
+    setDiscountValue("0");
+    setBillingSalePrice("");
+  };
+
+  const handleEditPurchase = (row: PurchaseRecord) => {
+    setEditingPurchase(row);
+    setInvoiceId(row.invoiceId);
+    setVendorId(row.vendorId);
+    setProductId(row.productId);
+    setBrandId(row.brandId);
+    setSize(row.size);
+    setColor(row.color);
+    setQuantity(String(row.quantity));
+    setPurchaseAmount(String(row.purchaseAmount));
+    setBillingMrp(String(row.billingMrp));
+    setDiscountType(row.discountType);
+    setDiscountValue(String(row.discountValue));
+    setBillingSalePrice(String(row.billingSalePrice));
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleConfirmDeletePurchase = async () => {
+    if (!isAdmin || !deleteTarget) return;
+    const db = getDb();
+    if (!db) return;
+
+    const target = deleteTarget;
+    setDeleting(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      await deleteDoc(doc(db, "purchases", target.id));
+
+      if (editingPurchase?.id === target.id) {
+        resetFormFields();
+      }
+      setDeleteTarget(null);
+      setTotalCount((prev) => Math.max(0, prev - 1));
+      setSuccessMsg(`Deleted Purchase #${target.purchaseId}.`);
+      setLoading(true);
+      await fetchPurchases(pageIndex, pageCursors[pageIndex] ?? null);
+    } catch (err) {
+      console.error("Failed to delete purchase:", err);
+      setErrorMsg(err instanceof Error ? err.message : "Failed to delete purchase.");
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const handleSavePurchase = async (e: React.FormEvent) => {
@@ -348,6 +464,34 @@ export function PurchasesWorkspace() {
 
     setSaving(true);
     try {
+      if (editingPurchase && isAdmin) {
+        await updateDoc(doc(db, "purchases", editingPurchase.id), {
+          invoiceId: invoiceId.trim(),
+          vendorId,
+          vendorName,
+          productId,
+          productName,
+          brandId,
+          brandName,
+          size: size.trim() || "Free Size",
+          color: color.trim() || "Standard",
+          quantity: qtyNum,
+          purchaseAmount: purchaseAmtNum,
+          perPieceValue: Math.round(perPieceValue * 100) / 100,
+          billingMrp: mrpNum,
+          discountType,
+          discountValue: rawDiscNum,
+          discountPercent: discPctNum,
+          billingSalePrice: salePriceNum,
+          updatedAt: serverTimestamp(),
+        });
+        setSuccessMsg(`Updated Purchase #${editingPurchase.purchaseId}.`);
+        resetFormFields();
+        setLoading(true);
+        await fetchPurchases(pageIndex, pageCursors[pageIndex] ?? null);
+        return;
+      }
+
       // 1. Allocate daily sequence for Purchase ID and per-piece Barcode IDs
       const [purchaseSeq, barcodeSeq] = await Promise.all([
         allocateDailySequence(db, "purchase", 1, todayDateKey),
@@ -451,20 +595,10 @@ export function PurchasesWorkspace() {
         `Saved Purchase ${generatedPurchaseId} (+${qtyNum} stock). Barcodes: ${barcodeStart} – ${barcodeEnd}`
       );
 
-      // Reset item-specific fields (keep invoice & vendor for fast multi-line entry)
-      setProductId("");
-      setBrandId("");
-      setSize("");
-      setColor("");
-      setQuantity("1");
-      setPurchaseAmount("");
-      setBillingMrp("");
-      setDiscountValue("0");
-      setBillingSalePrice("");
-
+      resetFormFields();
       setLoading(true);
       setPageCursors([null]);
-      await fetchTodayPurchases(0, null);
+      await fetchPurchases(0, null);
     } catch (err) {
       console.error("Error saving purchase:", err);
       setErrorMsg(err instanceof Error ? err.message : "Failed to save purchase.");
@@ -473,7 +607,20 @@ export function PurchasesWorkspace() {
     }
   };
 
-  const totalPages = Math.max(1, Math.ceil(todayCount / PAGE_SIZE));
+  const filteredRows = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter(
+      (r) =>
+        r.invoiceId.toLowerCase().includes(q) ||
+        r.purchaseId.toLowerCase().includes(q) ||
+        r.productName.toLowerCase().includes(q) ||
+        r.vendorName.toLowerCase().includes(q) ||
+        r.brandName.toLowerCase().includes(q)
+    );
+  }, [rows, searchTerm]);
+
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
   const hasNextPage = pageIndex + 1 < totalPages && rows.length === PAGE_SIZE;
   const hasPrevPage = pageIndex > 0;
 
@@ -487,15 +634,19 @@ export function PurchasesWorkspace() {
             <span>/</span>
             <span className="font-semibold text-white">Purchases</span>
             <span className="bg-[#8C3308] text-orange-50 text-[10px] font-semibold px-2 py-0.5 rounded border border-white/15">
-              Today: {todayDateKey}
+              {dateFilter === "ALL"
+                ? "All Time"
+                : dateFilter === "TODAY"
+                ? `Today: ${todayDateKey}`
+                : formatDateKeyDisplay(isoToDateKey(customDateIso))}
             </span>
           </div>
           <div className="flex items-center gap-2.5">
             <h1 className="text-[17px] font-bold tracking-tight text-white">
-              Purchase Entry &amp; Today&apos;s Directory
+              Purchase Entry &amp; Directory
             </h1>
             <span className="bg-white text-[#B8450E] text-[11px] font-bold px-2.5 py-0.5 rounded-full shadow-xs">
-              {todayCount} today
+              {totalCount} purchases
             </span>
           </div>
         </div>
@@ -523,24 +674,23 @@ export function PurchasesWorkspace() {
 
       {/* Main Content */}
       <div className="flex-1 p-4 flex flex-col gap-3">
-        {/* Add Purchase Form Card */}
+        {/* Add / Edit Purchase Form Card */}
         <form
           onSubmit={handleSavePurchase}
           className="bg-white border border-slate-200 rounded-md overflow-hidden shadow-2xs"
         >
           <div className="bg-[#7BC0E8] px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 border-b border-[#63AEDB]">
             <span className="text-[12px] font-bold uppercase tracking-wide text-slate-900">
-              Add Purchase
+              {editingPurchase
+                ? `Edit Purchase #${editingPurchase.purchaseId}`
+                : "Add Purchase"}
             </span>
             <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-800">
               <span>Purchase ID:</span>
               <code className="bg-white/80 px-2 py-0.5 rounded font-mono text-[#B8450E]">
-                {todayDateKey}XXX (Auto)
-              </code>
-              <span>|</span>
-              <span>Barcode:</span>
-              <code className="bg-white/80 px-2 py-0.5 rounded font-mono text-[#0369A1]">
-                {todayDateKey}XXXXX / pc
+                {editingPurchase
+                  ? editingPurchase.purchaseId
+                  : `${todayDateKey}XXX (Auto)`}
               </code>
             </div>
           </div>
@@ -774,45 +924,123 @@ export function PurchasesWorkspace() {
                 )}
               </div>
 
-              <button
-                type="submit"
-                disabled={saving}
-                className="h-8 px-4 rounded-md bg-[#15803D] hover:bg-[#166534] text-white text-[12px] font-semibold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer disabled:opacity-60 ml-auto"
-              >
-                {saving ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Plus className="w-3.5 h-3.5" />
+              <div className="flex items-center gap-2 ml-auto">
+                {editingPurchase && (
+                  <button
+                    type="button"
+                    onClick={resetFormFields}
+                    className="h-8 px-3 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Cancel</span>
+                  </button>
                 )}
-                <span>{saving ? "Saving & Generating Barcodes..." : "Save Purchase & Add Stock"}</span>
-              </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="h-8 px-4 rounded-md bg-[#15803D] hover:bg-[#166534] text-white text-[12px] font-semibold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  {saving ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {saving
+                      ? "Saving..."
+                      : editingPurchase
+                      ? "Update Purchase"
+                      : "Save Purchase & Add Stock"}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
         </form>
 
-        {/* Today's Purchases Table Card */}
-        <div className="bg-white border border-slate-200 rounded-md overflow-hidden shadow-2xs flex flex-col flex-1">
+        {/* Purchases Table Card */}
+        <div className="bg-white border border-slate-200 rounded-md overflow-hidden shadow-2xs flex flex-col flex-1 min-h-0">
+          {/* Filter Bar: Invoice Search, Product Selector, Date Filter */}
           <div className="px-3.5 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-white">
-            <div className="flex items-center gap-2 text-[13px] font-bold text-slate-900">
-              <Barcode className="w-4 h-4 text-[#B8450E]" />
-              <span>Today&apos;s Purchases ({todayDateKey})</span>
+            <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+              <div className="flex items-center gap-1.5 text-[13px] font-bold text-slate-900 mr-1">
+                <Barcode className="w-4 h-4 text-[#B8450E]" />
+                <span>Purchases</span>
+              </div>
+
+              <div className="relative w-full sm:w-64">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Search Invoice ID, Purchase ID..."
+                  className="w-full h-8 pl-8 pr-3 text-[12px] bg-slate-50 border border-slate-200 rounded-md text-slate-800 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-[#0284C7]"
+                />
+              </div>
+
+              <CustomSelect
+                value={filterProductId}
+                onChange={(val) => {
+                  setLoading(true);
+                  setPageCursors([null]);
+                  setFilterProductId(val);
+                }}
+                searchable
+                placeholder="All Products"
+                className="w-full sm:w-52"
+                buttonClassName="h-8 px-2.5 bg-white border-slate-200 text-[12px] font-medium text-slate-800"
+                options={[
+                  { value: "", label: "All Products" },
+                  ...products.map((p) => ({ value: p.id, label: p.name })),
+                ]}
+              />
+
+              <CustomSelect
+                value={dateFilter}
+                onChange={(val) => {
+                  setLoading(true);
+                  setPageCursors([null]);
+                  setDateFilter(val as "ALL" | "TODAY" | "CUSTOM");
+                }}
+                className="w-full sm:w-36"
+                buttonClassName="h-8 px-2.5 bg-white border-slate-200 text-[12px] font-medium text-slate-800"
+                options={[
+                  { value: "ALL", label: "All Time" },
+                  { value: "TODAY", label: "Today" },
+                  { value: "CUSTOM", label: "Select Date" },
+                ]}
+              />
+
+              {dateFilter === "CUSTOM" && (
+                <CustomDatePicker
+                  value={customDateIso}
+                  onChange={(iso) => {
+                    setLoading(true);
+                    setPageCursors([null]);
+                    setCustomDateIso(iso || todayIso);
+                  }}
+                  className="w-full sm:w-40"
+                  buttonClassName="h-8 px-2.5 bg-white border-slate-200 text-[12px] text-slate-800"
+                />
+              )}
             </div>
 
             <div className="flex items-center gap-4 text-[12px] text-slate-600">
               <span>
-                Showing: <strong className="text-slate-900">{rows.length}</strong> /{" "}
+                Showing: <strong className="text-slate-900">{filteredRows.length}</strong> /{" "}
                 {PAGE_SIZE} per page
               </span>
               <span className="text-slate-300">|</span>
               <span>
-                Today&apos;s Count:{" "}
-                <strong className="text-[#15803D]">{todayCount}</strong>
+                Total Purchases:{" "}
+                <strong className="text-[#15803D]">{totalCount}</strong>
               </span>
             </div>
           </div>
 
           <div className="flex-1 min-h-0 overflow-auto flex flex-col">
-            <table className="w-full min-w-[980px] text-left border-collapse">
+            <table className="w-full min-w-[1020px] text-left border-collapse">
               <thead className="sticky top-0 z-10">
                 <tr className="bg-[#7BC0E8] border-b border-[#63AEDB] text-slate-900">
                   <th className="py-2 px-3 text-[11px] font-bold uppercase tracking-wider w-10 text-center">
@@ -820,6 +1048,9 @@ export function PurchasesWorkspace() {
                   </th>
                   <th className="py-2 px-3 text-[11px] font-bold uppercase tracking-wider whitespace-nowrap">
                     PURCHASE_ID
+                  </th>
+                  <th className="py-2 px-3 text-[11px] font-bold uppercase tracking-wider whitespace-nowrap">
+                    DATE
                   </th>
                   <th className="py-2 px-3 text-[11px] font-bold uppercase tracking-wider whitespace-nowrap">
                     INVOICE_ID
@@ -848,26 +1079,31 @@ export function PurchasesWorkspace() {
                   <th className="py-2 px-3 text-[11px] font-bold uppercase tracking-wider whitespace-nowrap">
                     BARCODE_RANGE
                   </th>
+                  {isAdmin && (
+                    <th className="py-2 px-3 text-[11px] font-bold uppercase tracking-wider text-right w-24">
+                      ACTIONS
+                    </th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 text-[12.5px] bg-white">
                 {loading ? (
                   <tr>
-                    <td colSpan={11} className="py-12 text-center text-slate-500">
+                    <td colSpan={isAdmin ? 13 : 12} className="py-12 text-center text-slate-500">
                       <div className="inline-flex items-center gap-2">
                         <Loader2 className="w-4 h-4 animate-spin text-[#0284C7]" />
-                        <span>Loading today&apos;s purchases (limit {PAGE_SIZE})...</span>
+                        <span>Loading purchases (limit {PAGE_SIZE})...</span>
                       </div>
                     </td>
                   </tr>
-                ) : rows.length === 0 ? (
+                ) : filteredRows.length === 0 ? (
                   <tr>
-                    <td colSpan={11} className="py-12 text-center text-slate-500">
-                      No purchases recorded today yet. Add a purchase above.
+                    <td colSpan={isAdmin ? 13 : 12} className="py-12 text-center text-slate-500">
+                      No purchases found for the selected filter.
                     </td>
                   </tr>
                 ) : (
-                  rows.map((row, idx) => (
+                  filteredRows.map((row, idx) => (
                     <tr key={row.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-2 px-3 text-center text-slate-600 font-medium">
                         {pageIndex * PAGE_SIZE + idx + 1}
@@ -875,7 +1111,10 @@ export function PurchasesWorkspace() {
                       <td className="py-2 px-3 font-mono font-semibold text-slate-900 whitespace-nowrap">
                         {row.purchaseId}
                       </td>
-                      <td className="py-2 px-3 text-slate-700 whitespace-nowrap">
+                      <td className="py-2 px-3 text-slate-600 whitespace-nowrap font-mono text-[11.5px]">
+                        {formatDateKeyDisplay(row.dateKey)}
+                      </td>
+                      <td className="py-2 px-3 text-slate-700 whitespace-nowrap font-medium">
                         {row.invoiceId}
                       </td>
                       <td className="py-2 px-3 text-slate-700 whitespace-nowrap">
@@ -918,6 +1157,28 @@ export function PurchasesWorkspace() {
                           ? row.barcodeStart
                           : `${row.barcodeStart} – ${row.barcodeEnd}`}
                       </td>
+                      {isAdmin && (
+                        <td className="py-2 px-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleEditPurchase(row)}
+                              title="Edit Purchase"
+                              className="p-1.5 rounded-md bg-sky-50 hover:bg-sky-100 border border-sky-200 text-[#0284C7] cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(row)}
+                              title="Delete Purchase"
+                              className="p-1.5 rounded-md bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   ))
                 )}
@@ -937,7 +1198,7 @@ export function PurchasesWorkspace() {
               <span>{PAGE_SIZE} rows / page</span>
               <span className="text-slate-300">|</span>
               <span className="font-semibold text-[#15803D]">
-                {todayCount} today&apos;s purchases
+                {totalCount} total purchases
               </span>
             </div>
 
@@ -967,6 +1228,74 @@ export function PurchasesWorkspace() {
           </div>
         </div>
       </div>
+
+      {/* Custom Delete Confirmation Modal */}
+      {deleteTarget && (
+        <div className="fixed inset-0 bg-black/45 z-[9999] flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-lg shadow-xl w-full max-w-md overflow-hidden">
+            <div className="bg-[#B8450E] text-white px-4 py-2.5 flex items-center justify-between">
+              <span className="font-bold text-[13.5px]">Confirm Delete Purchase</span>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                className="text-orange-100 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 text-[13px] text-slate-700 flex flex-col gap-3">
+              <p>
+                Are you sure you want to delete Purchase{" "}
+                <strong className="font-mono text-slate-900">
+                  #{deleteTarget.purchaseId}
+                </strong>
+                ?
+              </p>
+              <div className="p-3 rounded bg-slate-50 border border-slate-200 text-[12px] flex flex-col gap-1">
+                <div>
+                  <span className="text-slate-500">Invoice ID:</span>{" "}
+                  <strong className="text-slate-900">{deleteTarget.invoiceId}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500">Product:</span>{" "}
+                  <strong className="text-slate-900">{deleteTarget.productName}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500">Quantity / Amount:</span>{" "}
+                  <strong className="text-slate-900">
+                    {deleteTarget.quantity} pcs (₹
+                    {deleteTarget.purchaseAmount.toLocaleString("en-IN")})
+                  </strong>
+                </div>
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => setDeleteTarget(null)}
+                  className="h-8 px-3.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[12px] font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => void handleConfirmDeletePurchase()}
+                  className="h-8 px-4 rounded-md bg-red-600 hover:bg-red-700 text-white text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  {deleting ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>{deleting ? "Deleting..." : "Delete Purchase"}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

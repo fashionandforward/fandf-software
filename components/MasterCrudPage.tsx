@@ -307,6 +307,7 @@ export function MasterCrudPage({
     setEditingId(record.id);
     setErrorMsg(null);
     setSuccessMsg(null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const handleCancelEdit = () => {

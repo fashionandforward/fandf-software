@@ -243,6 +243,7 @@ export function UsersPermissionsWorkspace() {
     setAllowedPaths(u.allowedPaths);
     setErrorMsg(null);
     setSuccessMsg(null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const handleDelete = async (id: string) => {
