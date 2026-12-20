@@ -4,15 +4,18 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   collection,
-  deleteDoc,
   doc,
   getCountFromServer,
+  getDoc,
   getDocs,
+  increment,
   limit,
   orderBy,
   query,
+  serverTimestamp,
   startAfter,
   where,
+  writeBatch,
   type DocumentData,
   type QueryConstraint,
   type QueryDocumentSnapshot,
@@ -287,12 +290,61 @@ export function SalesListWorkspace() {
     void fetchPage(0, null);
   };
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = async (row: SaleRecord) => {
     const db = getDb();
     if (!db) return;
     setLoading(true);
-    await deleteDoc(doc(db, "sales", id));
-    await fetchPage(pageIndex, pageCursors[pageIndex] ?? null);
+    try {
+      const batch = writeBatch(db);
+      batch.delete(doc(db, "sales", row.id));
+
+      const productQtyMap = new Map<string, number>();
+      const barcodeIdsToRestore: string[] = [];
+
+      for (const line of row.lines as Array<
+        InvoiceLine & { productId?: string; barcodeDocId?: string }
+      >) {
+        if (line.barcodeDocId) {
+          barcodeIdsToRestore.push(line.barcodeDocId);
+        }
+        if (line.productId && line.qty > 0) {
+          productQtyMap.set(
+            line.productId,
+            (productQtyMap.get(line.productId) ?? 0) + line.qty
+          );
+        }
+      }
+
+      // Only update barcode & product docs that still exist in Firestore
+      await Promise.all([
+        ...barcodeIdsToRestore.map(async (bcId) => {
+          const bcRef = doc(db, "barcodes", bcId);
+          const snap = await getDoc(bcRef);
+          if (snap.exists()) {
+            batch.update(bcRef, {
+              status: "available",
+              soldInvoiceNo: "",
+            });
+          }
+        }),
+        ...Array.from(productQtyMap.entries()).map(async ([prodId, restoreQty]) => {
+          const prodRef = doc(db, "products", prodId);
+          const snap = await getDoc(prodRef);
+          if (snap.exists()) {
+            batch.update(prodRef, {
+              stock: increment(restoreQty),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }),
+      ]);
+
+      await batch.commit();
+      await fetchPage(pageIndex, pageCursors[pageIndex] ?? null);
+    } catch (err) {
+      console.error("Failed to delete sale:", err);
+      setLoading(false);
+    }
   };
 
   const handleNextPage = () => {
@@ -639,7 +691,7 @@ export function SalesListWorkspace() {
 
                             <button
                               type="button"
-                              onClick={() => void handleDelete(row.id)}
+                              onClick={() => void handleDelete(row)}
                               title="Delete Invoice"
                               className="p-1.5 rounded bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 cursor-pointer"
                             >

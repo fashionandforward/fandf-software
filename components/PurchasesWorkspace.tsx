@@ -4,9 +4,9 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   collection,
-  deleteDoc,
   doc,
   getCountFromServer,
+  getDoc,
   getDocs,
   increment,
   limit,
@@ -14,7 +14,6 @@ import {
   query,
   serverTimestamp,
   startAfter,
-  updateDoc,
   where,
   writeBatch,
   type DocumentData,
@@ -394,14 +393,41 @@ export function PurchasesWorkspace() {
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
-      await deleteDoc(doc(db, "purchases", target.id));
+      const batch = writeBatch(db);
+      batch.delete(doc(db, "purchases", target.id));
+
+      if (target.productId && target.quantity > 0) {
+        const prodRef = doc(db, "products", target.productId);
+        const prodSnap = await getDoc(prodRef);
+        if (prodSnap.exists()) {
+          batch.update(prodRef, {
+            stock: increment(-target.quantity),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
+      const bcSnap = await getDocs(
+        query(
+          collection(db, "barcodes"),
+          where("purchaseId", "==", target.purchaseId),
+          where("status", "==", "available")
+        )
+      );
+      if (!bcSnap.empty) {
+        for (const d of bcSnap.docs.slice(0, 400)) {
+          batch.delete(d.ref);
+        }
+      }
+
+      await batch.commit();
 
       if (editingPurchase?.id === target.id) {
         resetFormFields();
       }
       setDeleteTarget(null);
       setTotalCount((prev) => Math.max(0, prev - 1));
-      setSuccessMsg(`Deleted Purchase #${target.purchaseId}.`);
+      setSuccessMsg(`Deleted Purchase #${target.purchaseId} and updated product stock.`);
       setLoading(true);
       await fetchPurchases(pageIndex, pageCursors[pageIndex] ?? null);
     } catch (err) {
@@ -465,7 +491,8 @@ export function PurchasesWorkspace() {
     setSaving(true);
     try {
       if (editingPurchase && isAdmin) {
-        await updateDoc(doc(db, "purchases", editingPurchase.id), {
+        const updateBatch = writeBatch(db);
+        updateBatch.update(doc(db, "purchases", editingPurchase.id), {
           invoiceId: invoiceId.trim(),
           vendorId,
           vendorName,
@@ -485,7 +512,34 @@ export function PurchasesWorkspace() {
           billingSalePrice: salePriceNum,
           updatedAt: serverTimestamp(),
         });
-        setSuccessMsg(`Updated Purchase #${editingPurchase.purchaseId}.`);
+
+        if (editingPurchase.productId === productId) {
+          const delta = qtyNum - editingPurchase.quantity;
+          updateBatch.update(doc(db, "products", productId), {
+            ...(delta !== 0 ? { stock: increment(delta) } : {}),
+            lastPurchaseRate: Math.round(perPieceValue * 100) / 100,
+            lastMrp: mrpNum,
+            lastSalePrice: salePriceNum,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          if (editingPurchase.productId && editingPurchase.quantity > 0) {
+            updateBatch.update(doc(db, "products", editingPurchase.productId), {
+              stock: increment(-editingPurchase.quantity),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          updateBatch.update(doc(db, "products", productId), {
+            stock: increment(qtyNum),
+            lastPurchaseRate: Math.round(perPieceValue * 100) / 100,
+            lastMrp: mrpNum,
+            lastSalePrice: salePriceNum,
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        await updateBatch.commit();
+        setSuccessMsg(`Updated Purchase #${editingPurchase.purchaseId} and synced stock.`);
         resetFormFields();
         setLoading(true);
         await fetchPurchases(pageIndex, pageCursors[pageIndex] ?? null);
