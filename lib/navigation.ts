@@ -70,6 +70,12 @@ export const NAV_MENUS: NavMenuItem[] = [
         description: "Revenue trends, payment mode split, category performance, and staff sales insights.",
         collectionName: "sales",
       },
+      {
+        label: "Credit Analytics",
+        href: "/sales/credit-analytics",
+        description: "Track pending credit bills, collect partial or full payments, and view credit history.",
+        collectionName: "sales",
+      },
     ],
   },
   {

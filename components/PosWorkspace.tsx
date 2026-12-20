@@ -17,6 +17,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import {
+  AlertTriangle,
   Banknote,
   Barcode,
   Camera,
@@ -145,13 +146,14 @@ export function PosWorkspace() {
   const [bulkAddDisType, setBulkAddDisType] = useState<"%" | "₹">("%");
   const [bulkAddDisValue, setBulkAddDisValue] = useState("0");
   const [couponDiscount, setCouponDiscount] = useState(0);
-  const [amountReceived, setAmountReceived] = useState("0");
+  const [amountReceivedOverride, setAmountReceivedOverride] = useState<string | null>(null);
   const [customerNotes, setCustomerNotes] = useState("");
 
   // Modals & status
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [showDraftsModal, setShowDraftsModal] = useState(false);
   const [showQuickCustomerModal, setShowQuickCustomerModal] = useState(false);
+  const [showCreditConfirmModal, setShowCreditConfirmModal] = useState(false);
   const [newCustName, setNewCustName] = useState("");
   const [newCustPhone, setNewCustPhone] = useState("");
   const [settling, setSettling] = useState(false);
@@ -274,8 +276,11 @@ export function PosWorkspace() {
   const netAmount = Math.round(exactNet);
   const roundOff = Math.round((netAmount - exactNet) * 100) / 100;
 
+  const amountReceived =
+    amountReceivedOverride !== null ? amountReceivedOverride : String(netAmount);
   const receivedNum = Math.max(0, Number(amountReceived) || 0);
-  const balanceChange = receivedNum > 0 ? receivedNum - netAmount : 0;
+  const balanceChange = Math.max(0, receivedNum - netAmount);
+  const creditPending = Math.max(0, netAmount - receivedNum);
 
   const handleClearBill = useCallback(() => {
     setLines([]);
@@ -284,7 +289,7 @@ export function PosWorkspace() {
     setPhoneQuery("");
     setBulkAddDisValue("0");
     setCouponDiscount(0);
-    setAmountReceived("0");
+    setAmountReceivedOverride(null);
     setCustomerNotes("");
     setPaymentMode("Cash");
     setStatusMessage(null);
@@ -462,13 +467,20 @@ export function PosWorkspace() {
     }
   };
 
-  const handleSettleAndPrint = useCallback(async () => {
+  const handleSettleAndPrint = useCallback(async (allowCredit = false) => {
     if (lines.length === 0) {
       setStatusMessage({ type: "error", text: "Scan or add an item before settling." });
       return;
     }
+    if (!allowCredit && receivedNum < netAmount) {
+      setShowCreditConfirmModal(true);
+      return;
+    }
     const db = getDb();
     if (!db) return;
+
+    const paidAmount = Math.min(netAmount, receivedNum);
+    const creditAmount = Math.max(0, netAmount - paidAmount);
 
     setSettling(true);
     setStatusMessage(null);
@@ -490,7 +502,22 @@ export function PosWorkspace() {
         totalDiscount: totalDiscountSaved,
         roundOff,
         netAmount,
-        amountReceived: receivedNum || netAmount,
+        amountReceived: receivedNum,
+        paidAmount,
+        creditAmount,
+        creditStatus: creditAmount > 0 ? "pending" : "paid",
+        creditPayments:
+          paidAmount > 0 && creditAmount > 0
+            ? [
+                {
+                  amount: paidAmount,
+                  paymentMode,
+                  note: "Initial payment at POS",
+                  collectedAtIso: invoiceDateIso,
+                  collectedAtMs: Date.now(),
+                },
+              ]
+            : [],
         balanceChange,
         notes: customerNotes.trim(),
         lines,
@@ -604,7 +631,10 @@ export function PosWorkspace() {
       handleClearBill();
       setStatusMessage({
         type: "success",
-        text: `Invoice #${finalInvoiceNo} settled for ₹${netAmount} (${paymentMode})${whatsappNote}.`,
+        text:
+          creditAmount > 0
+            ? `Invoice #${finalInvoiceNo} settled! Paid: ₹${paidAmount} (${paymentMode}) • Credit Due: ₹${creditAmount}${whatsappNote}.`
+            : `Invoice #${finalInvoiceNo} settled for ₹${netAmount} (${paymentMode})${whatsappNote}.`,
       });
       await loadPosLookups();
     } catch (err) {
@@ -1502,7 +1532,7 @@ export function PosWorkspace() {
                     type="number"
                     min={0}
                     value={amountReceived}
-                    onChange={(e) => setAmountReceived(e.target.value)}
+                    onChange={(e) => setAmountReceivedOverride(e.target.value)}
                     className="w-24 h-7 px-2 border border-slate-300 rounded text-right font-semibold text-slate-900"
                   />
                 </div>
@@ -1512,6 +1542,12 @@ export function PosWorkspace() {
                     ₹{balanceChange}
                   </span>
                 </div>
+                {creditPending > 0 && (
+                  <div className="flex justify-between items-center pt-0.5 text-[#B8450E]">
+                    <span className="font-semibold">Credit / Balance Due</span>
+                    <span className="font-bold text-[13.5px]">₹{creditPending}</span>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1741,6 +1777,64 @@ export function PosWorkspace() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+      {/* Credit Confirmation Modal */}
+      {showCreditConfirmModal && (
+        <div className="fixed inset-0 bg-black/45 z-50 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-lg shadow-xl w-full max-w-md overflow-hidden">
+            <div className="bg-amber-50 px-4 py-3 flex items-center justify-between border-b border-amber-200">
+              <span className="font-bold text-[14px] text-amber-900 flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600" />
+                <span>Partial Payment / Credit Confirmation</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowCreditConfirmModal(false)}
+                className="text-slate-600 hover:text-slate-900 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 flex flex-col gap-3 text-[13px] text-slate-700">
+              <p>
+                Received amount (<strong>₹{receivedNum.toLocaleString("en-IN")}</strong>) is
+                less than the bill value (<strong>₹{netAmount.toLocaleString("en-IN")}</strong>).
+              </p>
+              <div className="bg-amber-50 border border-amber-200 rounded-md p-3 flex items-center justify-between">
+                <span className="font-semibold text-amber-900">
+                  Remaining Credit on This Bill:
+                </span>
+                <span className="text-[16px] font-extrabold text-[#B8450E]">
+                  ₹{creditPending.toLocaleString("en-IN")}
+                </span>
+              </div>
+              <p className="text-[12px] text-slate-500">
+                Do you want to proceed and settle this bill with ₹
+                {creditPending.toLocaleString("en-IN")} recorded as credit?
+              </p>
+            </div>
+            <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowCreditConfirmModal(false)}
+                className="h-9 px-3.5 rounded-md bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[13px] font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={settling}
+                onClick={() => {
+                  setShowCreditConfirmModal(false);
+                  void handleSettleAndPrint(true);
+                }}
+                className="h-9 px-4 rounded-md bg-[#15803D] hover:bg-[#166534] text-white text-[13px] font-semibold cursor-pointer disabled:opacity-60"
+              >
+                Proceed &amp; Settle
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

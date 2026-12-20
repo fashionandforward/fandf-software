@@ -40,6 +40,7 @@ interface AnalyticsSaleRow {
   linesCount: number;
   totalUnits: number;
   netAmount: number;
+  creditAmount: number;
   purchasedAmount: number;
   profitAmount: number;
 }
@@ -174,6 +175,7 @@ export function SalesAnalyticsWorkspace() {
           ? (data.lines as AnalyticsLineItem[])
           : [];
         const netAmount = Number(data.netAmount ?? 0);
+        const creditAmount = Math.max(0, Number(data.creditAmount ?? 0));
 
         let purchasedAmount = 0;
         for (const l of lines) {
@@ -192,7 +194,8 @@ export function SalesAnalyticsWorkspace() {
         }
 
         const roundedPurchase = Math.round(purchasedAmount * 100) / 100;
-        const profitAmount = Math.round((netAmount - roundedPurchase) * 100) / 100;
+        const profitAmount =
+          Math.round((netAmount - creditAmount - roundedPurchase) * 100) / 100;
 
         return {
           id,
@@ -205,6 +208,7 @@ export function SalesAnalyticsWorkspace() {
           linesCount: lines.length,
           totalUnits: Number(data.totalUnits ?? 0),
           netAmount,
+          creditAmount,
           purchasedAmount: roundedPurchase,
           profitAmount,
         };
@@ -233,19 +237,26 @@ export function SalesAnalyticsWorkspace() {
     () => rows.reduce((sum, r) => sum + r.netAmount, 0),
     [rows]
   );
+  const totalCreditAmount = useMemo(
+    () => rows.reduce((sum, r) => sum + r.creditAmount, 0),
+    [rows]
+  );
   const totalPurchaseAmount = useMemo(
     () => rows.reduce((sum, r) => sum + r.purchasedAmount, 0),
     [rows]
   );
 
+  const realizedSaleAmount = Math.max(0, totalSaleAmount - totalCreditAmount);
   const finalNet =
-    Math.round((totalSaleAmount - totalPurchaseAmount - totalExpenses) * 100) / 100;
+    Math.round(
+      (totalSaleAmount - totalCreditAmount - totalPurchaseAmount - totalExpenses) * 100
+    ) / 100;
   const isProfit = finalNet >= 0;
   const totalCostBase = totalPurchaseAmount + totalExpenses;
   const profitOrLossPct =
     totalCostBase > 0
       ? (Math.abs(finalNet) / totalCostBase) * 100
-      : totalSaleAmount > 0
+      : realizedSaleAmount > 0
       ? 100
       : 0;
 
@@ -388,6 +399,7 @@ export function SalesAnalyticsWorkspace() {
                   <th className="py-2 px-3">CUSTOMER</th>
                   <th className="py-2 px-3">ITEMS</th>
                   <th className="py-2 px-3 text-right">NET_SALE_AMOUNT</th>
+                  <th className="py-2 px-3 text-right">CREDIT_DUE</th>
                   <th className="py-2 px-3 text-right">PURCHASED_AMOUNT</th>
                   <th className="py-2 px-3 text-right">BILL_PROFIT</th>
                 </tr>
@@ -395,7 +407,7 @@ export function SalesAnalyticsWorkspace() {
               <tbody className="divide-y divide-slate-200 text-[12.5px] bg-white">
                 {loading ? (
                   <tr>
-                    <td colSpan={8} className="py-12 text-center text-slate-500">
+                    <td colSpan={9} className="py-12 text-center text-slate-500">
                       <div className="inline-flex items-center gap-2">
                         <Loader2 className="w-4 h-4 animate-spin text-[#0284C7]" />
                         <span>Calculating sales &amp; profit analytics...</span>
@@ -404,7 +416,7 @@ export function SalesAnalyticsWorkspace() {
                   </tr>
                 ) : rows.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="py-12 text-center text-slate-500">
+                    <td colSpan={9} className="py-12 text-center text-slate-500">
                       No sales recorded in this date range.
                     </td>
                   </tr>
@@ -433,6 +445,17 @@ export function SalesAnalyticsWorkspace() {
                       <td className="py-2 px-3 text-right font-bold text-slate-900">
                         ₹{Math.round(r.netAmount).toLocaleString("en-IN")}
                       </td>
+                      <td
+                        className={`py-2 px-3 text-right font-semibold ${
+                          r.creditAmount > 0
+                            ? "bg-[#FEF3C7]/70 text-[#B8450E]"
+                            : "text-slate-400"
+                        }`}
+                      >
+                        {r.creditAmount > 0
+                          ? `₹${Math.round(r.creditAmount).toLocaleString("en-IN")}`
+                          : "—"}
+                      </td>
                       <td className="py-2 px-3 text-right font-semibold text-slate-700">
                         ₹{r.purchasedAmount.toLocaleString("en-IN")}
                       </td>
@@ -455,8 +478,8 @@ export function SalesAnalyticsWorkspace() {
           </div>
         </div>
 
-        {/* Bottom Financial Summary Cards (Total Sale, Total Purchase, Expenses, Final Net Profit/Loss) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 shrink-0">
+        {/* Bottom Financial Summary Cards (Total Sale, Credit Due, Total Purchase, Expenses, Final Net Profit/Loss) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 shrink-0">
           <div className="bg-white border border-slate-200 rounded-md p-3.5 shadow-2xs">
             <div className="text-[11px] font-bold uppercase text-slate-500">
               Total Sale Amount
@@ -466,6 +489,24 @@ export function SalesAnalyticsWorkspace() {
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5">
               Across {rows.length} bills
+            </div>
+          </div>
+
+          <div className="bg-white border border-rose-200 rounded-md p-3.5 shadow-2xs">
+            <div className="text-[11px] font-bold uppercase text-[#B8450E] flex items-center justify-between">
+              <span>Credit Due (-)</span>
+              <Link
+                href="/sales/credit-analytics"
+                className="text-[10px] font-semibold text-[#0369A1] hover:underline normal-case"
+              >
+                Collect →
+              </Link>
+            </div>
+            <div className="text-[22px] font-extrabold text-[#B8450E] mt-0.5">
+              ₹{Math.round(totalCreditAmount).toLocaleString("en-IN")}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5">
+              Realized: ₹{Math.round(realizedSaleAmount).toLocaleString("en-IN")}
             </div>
           </div>
 
