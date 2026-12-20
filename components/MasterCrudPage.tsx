@@ -16,6 +16,7 @@ import {
   serverTimestamp,
   startAfter,
   updateDoc,
+  where,
   writeBatch,
   type DocumentData,
   type QueryDocumentSnapshot,
@@ -107,6 +108,9 @@ export function MasterCrudPage({
   const [rows, setRows] = useState<MasterRecord[]>([]);
   const [totalCount, setTotalCount] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(true);
+  const [categoryStats, setCategoryStats] = useState<
+    Record<string, { stock: number; purchaseValue: number }>
+  >({});
   const [lookupOptions, setLookupOptions] = useState<Record<string, CustomSelectOption[]>>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -154,6 +158,57 @@ export function MasterCrudPage({
           : query(colRef, orderBy("createdAt", "desc"), limit(PAGE_SIZE));
 
         const [snapshot] = await Promise.all([getDocs(q), fetchCount()]);
+
+        if (collectionName === "categories") {
+          const [productsSnap, barcodesSnap] = await Promise.all([
+            getDocs(collection(db, "products")),
+            getDocs(query(collection(db, "barcodes"), where("status", "==", "available"))),
+          ]);
+
+          const barcodeValueByProduct = new Map<
+            string,
+            { count: number; totalCost: number }
+          >();
+          for (const bcDoc of barcodesSnap.docs) {
+            const bcData = bcDoc.data();
+            const prodId = String(bcData.productId ?? "");
+            if (!prodId) continue;
+            const cost = Number(bcData.costPerPiece ?? 0);
+            const prev = barcodeValueByProduct.get(prodId) ?? {
+              count: 0,
+              totalCost: 0,
+            };
+            prev.count += 1;
+            prev.totalCost += Number.isFinite(cost) ? cost : 0;
+            barcodeValueByProduct.set(prodId, prev);
+          }
+
+          const nextStats: Record<string, { stock: number; purchaseValue: number }> = {};
+          for (const prodDoc of productsSnap.docs) {
+            const pData = prodDoc.data();
+            const catKey = String(pData.category ?? "").trim().toLowerCase();
+            if (!catKey) continue;
+            const stockQty = Math.max(0, Number(pData.stock ?? 0));
+            const lastRate = Math.max(0, Number(pData.lastPurchaseRate ?? 0));
+            const bcInfo = barcodeValueByProduct.get(prodDoc.id);
+
+            let prodValue = 0;
+            if (bcInfo && bcInfo.count > 0) {
+              prodValue = bcInfo.totalCost;
+              if (stockQty > bcInfo.count) {
+                prodValue += (stockQty - bcInfo.count) * lastRate;
+              }
+            } else {
+              prodValue = stockQty * lastRate;
+            }
+
+            const prevCat = nextStats[catKey] ?? { stock: 0, purchaseValue: 0 };
+            prevCat.stock += stockQty;
+            prevCat.purchaseValue += prodValue;
+            nextStats[catKey] = prevCat;
+          }
+          setCategoryStats(nextStats);
+        }
 
         const items: MasterRecord[] = snapshot.docs.map((d) => ({
           id: d.id,
@@ -776,6 +831,17 @@ export function MasterCrudPage({
                       STOCK <span className="font-normal lowercase text-slate-700">pcs</span>
                     </th>
                   )}
+                  {collectionName === "categories" && (
+                    <>
+                      <th className="py-2 px-3 text-[11px] font-bold uppercase tracking-wider text-center w-28">
+                        STOCK <span className="font-normal lowercase text-slate-700">pcs</span>
+                      </th>
+                      <th className="py-2 px-3 text-[11px] font-bold uppercase tracking-wider text-right w-40">
+                        PURCHASE_VALUE{" "}
+                        <span className="font-normal lowercase text-slate-700">inr</span>
+                      </th>
+                    </>
+                  )}
                   <th className="py-2 px-3 text-[11px] font-bold uppercase tracking-wider text-right w-28">
                     ACTIONS
                   </th>
@@ -785,7 +851,14 @@ export function MasterCrudPage({
                 {loading ? (
                   <tr>
                     <td
-                      colSpan={fields.length + (collectionName === "products" ? 3 : 2)}
+                      colSpan={
+                        fields.length +
+                        (collectionName === "products"
+                          ? 3
+                          : collectionName === "categories"
+                            ? 4
+                            : 2)
+                      }
                       className="py-12 text-center text-slate-500"
                     >
                       <div className="inline-flex items-center gap-2">
@@ -797,7 +870,14 @@ export function MasterCrudPage({
                 ) : filteredRows.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={fields.length + (collectionName === "products" ? 3 : 2)}
+                      colSpan={
+                        fields.length +
+                        (collectionName === "products"
+                          ? 3
+                          : collectionName === "categories"
+                            ? 4
+                            : 2)
+                      }
                       className="py-12 text-center text-slate-500"
                     >
                       No {unitLabel} found. Add your first {singularTitle.toLowerCase()} above.
@@ -889,6 +969,29 @@ export function MasterCrudPage({
                           {Number(row.stock ?? 0)}
                         </td>
                       )}
+                      {collectionName === "categories" && (() => {
+                        const catKey = String(row.name ?? "").trim().toLowerCase();
+                        const stat = categoryStats[catKey] ?? {
+                          stock: 0,
+                          purchaseValue: 0,
+                        };
+                        return (
+                          <>
+                            <td
+                              className={`py-2 px-3 text-center font-bold ${
+                                stat.stock > 0
+                                  ? "bg-[#DCFCE7]/80 text-[#15803D]"
+                                  : "bg-[#FEE2E2]/80 text-[#B91C1C]"
+                              }`}
+                            >
+                              {stat.stock.toLocaleString("en-IN")}
+                            </td>
+                            <td className="py-2 px-3 text-right font-bold text-slate-900 bg-[#F0F9FF]/60">
+                              ₹{Math.round(stat.purchaseValue).toLocaleString("en-IN")}
+                            </td>
+                          </>
+                        );
+                      })()}
                       <td
                         className="py-2 px-3 text-right whitespace-nowrap"
                         onClick={(e) => e.stopPropagation()}
