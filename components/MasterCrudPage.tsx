@@ -111,6 +111,16 @@ export function MasterCrudPage({
   const [categoryStats, setCategoryStats] = useState<
     Record<string, { stock: number; purchaseValue: number }>
   >({});
+
+  const categoryTotals = useMemo(() => {
+    let totalStock = 0;
+    let totalPurchaseValue = 0;
+    for (const stat of Object.values(categoryStats)) {
+      totalStock += stat.stock;
+      totalPurchaseValue += stat.purchaseValue;
+    }
+    return { totalStock, totalPurchaseValue };
+  }, [categoryStats]);
   const [lookupOptions, setLookupOptions] = useState<Record<string, CustomSelectOption[]>>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -1035,6 +1045,29 @@ export function MasterCrudPage({
               <div className="flex-1 bg-[#8D949E] border-t border-slate-300 min-h-[80px]" />
             )}
           </div>
+
+          {/* Category Totals Summary Strip */}
+          {collectionName === "categories" && (
+            <div className="px-4 py-2 border-t border-slate-200 bg-sky-50/70 flex flex-wrap items-center justify-between gap-3 text-[12.5px]">
+              <div className="font-semibold text-slate-700">
+                All Categories Summary ({totalCount} categories)
+              </div>
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-slate-600 font-medium">Total Stock:</span>
+                  <span className="px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D] font-bold">
+                    {categoryTotals.totalStock.toLocaleString("en-IN")} pcs
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-slate-600 font-medium">Total Purchase Value:</span>
+                  <span className="px-2 py-0.5 rounded bg-[#E0F2FE] text-[#0369A1] font-bold">
+                    ₹{Math.round(categoryTotals.totalPurchaseValue).toLocaleString("en-IN")}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Bottom Pagination Bar (matching Image 1) */}
           <div className="px-4 py-2.5 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2 text-[12px] text-slate-600">

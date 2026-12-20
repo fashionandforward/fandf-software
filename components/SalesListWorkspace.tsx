@@ -72,6 +72,7 @@ interface SaleRecord {
   totalDiscount: number;
   roundOff: number;
   netAmount: number;
+  creditAmount: number;
   totalUnits: number;
   lines: InvoiceLine[];
 }
@@ -254,6 +255,7 @@ export function SalesListWorkspace() {
               totalDiscount: Number(data.totalDiscount ?? 0),
               roundOff: Number(data.roundOff ?? 0),
               netAmount: Number(data.netAmount ?? 0),
+              creditAmount: Math.max(0, Number(data.creditAmount ?? 0)),
               totalUnits: Number(data.totalUnits ?? 0),
               lines: Array.isArray(data.lines) ? (data.lines as InvoiceLine[]) : [],
             };
@@ -651,8 +653,15 @@ export function SalesListWorkspace() {
                             : "—"}
                         </td>
 
-                        <td className="py-2 px-3 whitespace-nowrap font-bold text-[#15803D]">
-                          ₹{Math.round(row.netAmount).toLocaleString("en-IN")}
+                        <td className="py-2 px-3 whitespace-nowrap">
+                          <div className="font-bold text-[#15803D]">
+                            ₹{Math.round(row.netAmount).toLocaleString("en-IN")}
+                          </div>
+                          {row.creditAmount > 0 && (
+                            <div className="mt-0.5 inline-flex items-center px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-[#B8450E] text-[10.5px] font-bold">
+                              Credit: ₹{Math.round(row.creditAmount).toLocaleString("en-IN")}
+                            </div>
+                          )}
                         </td>
 
                         <td className="py-2 px-3 text-right whitespace-nowrap">
