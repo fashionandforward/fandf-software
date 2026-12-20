@@ -6,7 +6,7 @@ export interface NavSubItem {
 }
 
 export interface NavMenuItem {
-  id: "masters" | "sales" | "purchase" | "employees" | "settings";
+  id: "masters" | "sales" | "purchase" | "expenses" | "employees" | "settings";
   label: string;
   items: NavSubItem[];
 }
@@ -87,6 +87,18 @@ export const NAV_MENUS: NavMenuItem[] = [
         href: "/purchase/analysis",
         description: "Analyze vendor spend, purchase volume, and margin trends.",
         collectionName: "purchases",
+      },
+    ],
+  },
+  {
+    id: "expenses",
+    label: "Expenses",
+    items: [
+      {
+        label: "Expenses",
+        href: "/expenses",
+        description: "Record daily store expenses and review Today, Yesterday, Monthly, and Yearly totals.",
+        collectionName: "expenses",
       },
     ],
   },

@@ -30,6 +30,7 @@ import {
   UserCheck,
   UserPlus,
   Users,
+  Wallet,
   X,
   Zap,
 } from "lucide-react";
@@ -51,6 +52,7 @@ const MENU_ICONS: Record<NavMenuItem["id"], React.ComponentType<{ className?: st
   masters: Database,
   sales: Receipt,
   purchase: ShoppingBag,
+  expenses: Wallet,
   employees: Users,
   settings: Settings,
 };
@@ -66,6 +68,7 @@ const SUBMENU_ICONS: Record<string, React.ComponentType<{ className?: string }>>
   "/sales/analytics": BarChart3,
   "/purchase/purchases": ClipboardList,
   "/purchase/analysis": TrendingUp,
+  "/expenses": Wallet,
   "/employees/add": UserPlus,
   "/employees": Users,
   "/employees/attendance": CalendarCheck,

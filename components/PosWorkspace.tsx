@@ -66,6 +66,7 @@ interface ProductOption {
   name: string;
   hsnCode: string;
   stock: number;
+  lastPurchaseRate?: number;
   lastMrp?: number;
   lastSalePrice?: number;
 }
@@ -79,6 +80,7 @@ interface PosLineItem {
   subTitle?: string;
   staffCode: string;
   qty: number;
+  costPerPiece?: number;
   mrp: number;
   rate: number;
   discPercent: number;
@@ -204,6 +206,10 @@ export function PosWorkspace() {
             name: String(data.name ?? ""),
             hsnCode: String(data.hsnCode ?? ""),
             stock: Number(data.stock ?? 0),
+            lastPurchaseRate:
+              data.lastPurchaseRate !== undefined
+                ? Number(data.lastPurchaseRate)
+                : undefined,
             lastMrp: data.lastMrp !== undefined ? Number(data.lastMrp) : undefined,
             lastSalePrice:
               data.lastSalePrice !== undefined ? Number(data.lastSalePrice) : undefined,
@@ -332,6 +338,7 @@ export function PosWorkspace() {
           )}`.replace(/^ • /, ""),
           staffCode: defaultStaffCode,
           qty: 1,
+          costPerPiece: Number(d.costPerPiece ?? 0),
           mrp,
           rate: salePrice,
           discPercent: 0,
@@ -393,6 +400,7 @@ export function PosWorkspace() {
           subTitle: prod.hsnCode ? `HSN ${prod.hsnCode}` : "Menswear",
           staffCode: defaultStaffCode,
           qty: 1,
+          costPerPiece: prod.lastPurchaseRate ?? 0,
           mrp,
           rate,
           discPercent: 0,
