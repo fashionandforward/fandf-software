@@ -72,6 +72,7 @@ interface SaleRecord {
   totalDiscount: number;
   roundOff: number;
   netAmount: number;
+  refundAmount: number;
   creditAmount: number;
   totalUnits: number;
   lines: InvoiceLine[];
@@ -255,6 +256,15 @@ export function SalesListWorkspace() {
               totalDiscount: Number(data.totalDiscount ?? 0),
               roundOff: Number(data.roundOff ?? 0),
               netAmount: Number(data.netAmount ?? 0),
+              refundAmount: Math.max(
+                0,
+                Number(
+                  data.refundAmount ??
+                    (Number(data.netAmount ?? 0) < 0
+                      ? Math.abs(Number(data.netAmount ?? 0))
+                      : 0)
+                )
+              ),
               creditAmount: Math.max(0, Number(data.creditAmount ?? 0)),
               totalUnits: Number(data.totalUnits ?? 0),
               lines: Array.isArray(data.lines) ? (data.lines as InvoiceLine[]) : [],
@@ -393,6 +403,10 @@ export function SalesListWorkspace() {
     () => filteredRows.reduce((sum, r) => sum + r.netAmount, 0),
     [filteredRows]
   );
+  const pageRefunded = useMemo(
+    () => filteredRows.reduce((sum, r) => sum + r.refundAmount, 0),
+    [filteredRows]
+  );
 
   const totalPages = Math.max(1, Math.ceil(filteredCount / PAGE_SIZE));
   const hasNextPage = pageIndex + 1 < totalPages && rows.length === PAGE_SIZE;
@@ -525,6 +539,13 @@ export function SalesListWorkspace() {
           </span>
           <span className="text-slate-300">|</span>
           <span>
+            Refunded:{" "}
+            <strong className="text-red-700">
+              ₹{Math.round(pageRefunded).toLocaleString("en-IN")}
+            </strong>
+          </span>
+          <span className="text-slate-300">|</span>
+          <span>
             Bills: <strong className="text-[#15803D]">{filteredCount}</strong>
           </span>
         </div>
@@ -568,6 +589,10 @@ export function SalesListWorkspace() {
                     NET_AMOUNT{" "}
                     <span className="font-normal lowercase text-slate-700">inr</span>
                   </th>
+                  <th className="py-2 px-3 whitespace-nowrap text-right">
+                    REFUNDED{" "}
+                    <span className="font-normal lowercase text-slate-700">inr</span>
+                  </th>
                   <th className="py-2 px-3 text-right whitespace-nowrap">ACTIONS</th>
                 </tr>
               </thead>
@@ -575,7 +600,7 @@ export function SalesListWorkspace() {
               <tbody className="divide-y divide-slate-200 text-[12.5px] bg-white">
                 {loading ? (
                   <tr>
-                    <td colSpan={9} className="py-12 text-center text-slate-500">
+                    <td colSpan={10} className="py-12 text-center text-slate-500">
                       <div className="inline-flex items-center gap-2">
                         <Loader2 className="w-4 h-4 animate-spin text-[#0284C7]" />
                         <span>Loading sales invoices (limit {PAGE_SIZE})...</span>
@@ -584,7 +609,7 @@ export function SalesListWorkspace() {
                   </tr>
                 ) : filteredRows.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-12 text-center text-slate-500">
+                    <td colSpan={10} className="py-12 text-center text-slate-500">
                       No invoices found for the selected filter.
                     </td>
                   </tr>
@@ -654,14 +679,37 @@ export function SalesListWorkspace() {
                         </td>
 
                         <td className="py-2 px-3 whitespace-nowrap">
-                          <div className="font-bold text-[#15803D]">
-                            ₹{Math.round(row.netAmount).toLocaleString("en-IN")}
+                          <div
+                            className={`font-bold ${
+                              row.netAmount < 0 ? "text-red-700" : "text-[#15803D]"
+                            }`}
+                          >
+                            {row.netAmount < 0
+                              ? `-₹${Math.abs(Math.round(row.netAmount)).toLocaleString("en-IN")}`
+                              : `₹${Math.round(row.netAmount).toLocaleString("en-IN")}`}
                           </div>
+                          {row.refundAmount > 0 && (
+                            <div className="mt-0.5 inline-flex items-center px-1.5 py-0.5 rounded bg-red-50 border border-red-200 text-red-700 text-[10.5px] font-bold">
+                              Refunded: ₹{Math.round(row.refundAmount).toLocaleString("en-IN")}
+                            </div>
+                          )}
                           {row.creditAmount > 0 && (
                             <div className="mt-0.5 inline-flex items-center px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-[#B8450E] text-[10.5px] font-bold">
                               Credit: ₹{Math.round(row.creditAmount).toLocaleString("en-IN")}
                             </div>
                           )}
+                        </td>
+
+                        <td
+                          className={`py-2 px-3 text-right whitespace-nowrap font-bold ${
+                            row.refundAmount > 0
+                              ? "bg-red-50/70 text-red-700"
+                              : "text-slate-400 font-normal"
+                          }`}
+                        >
+                          {row.refundAmount > 0
+                            ? `₹${Math.round(row.refundAmount).toLocaleString("en-IN")}`
+                            : "—"}
                         </td>
 
                         <td className="py-2 px-3 text-right whitespace-nowrap">
@@ -736,6 +784,10 @@ export function SalesListWorkspace() {
               <span className="text-slate-300">|</span>
               <span className="font-semibold text-[#15803D]">
                 {filteredCount} total invoices
+              </span>
+              <span className="text-slate-300">|</span>
+              <span className="font-semibold text-red-700">
+                Total Refunded: ₹{Math.round(pageRefunded).toLocaleString("en-IN")}
               </span>
             </div>
 

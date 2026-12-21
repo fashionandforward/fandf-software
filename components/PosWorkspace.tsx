@@ -89,6 +89,51 @@ interface PosLineItem {
   isReturn?: boolean;
 }
 
+interface ReturnExchangeItem {
+  returnLineId: string;
+  sourceSaleId: string;
+  sourceInvoiceNo: string;
+  barcodeDocId?: string;
+  barcodeId: string;
+  productId: string;
+  productName: string;
+  subTitle?: string;
+  qty: number;
+  maxQty: number;
+  mrp: number;
+  netUnitAmount: number;
+  netDeduction: number;
+}
+
+interface LookupBillSummary {
+  id: string;
+  invoiceNo: string;
+  dateDisplay: string;
+  createdAtMs: number;
+  customerName: string;
+  customerPhone: string;
+  netAmount: number;
+  paymentMode: string;
+  totalUnits: number;
+  items: ReturnExchangeItem[];
+}
+
+function cleanForFirestore<T>(val: T): T {
+  if (Array.isArray(val)) {
+    return val.map((v) => cleanForFirestore(v)) as unknown as T;
+  }
+  if (val && typeof val === "object" && Object.getPrototypeOf(val) === Object.prototype) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = cleanForFirestore(v);
+      }
+    }
+    return out as T;
+  }
+  return val;
+}
+
 interface DraftRecord {
   id: string;
   customerName: string;
@@ -147,6 +192,7 @@ export function PosWorkspace() {
   const [bulkAddDisValue, setBulkAddDisValue] = useState("0");
   const [couponDiscount, setCouponDiscount] = useState(0);
   const [amountReceivedOverride, setAmountReceivedOverride] = useState<string | null>(null);
+  const [returnItems, setReturnItems] = useState<ReturnExchangeItem[]>([]);
   const [customerNotes, setCustomerNotes] = useState("");
 
   // Modals & status
@@ -154,6 +200,14 @@ export function PosWorkspace() {
   const [showDraftsModal, setShowDraftsModal] = useState(false);
   const [showQuickCustomerModal, setShowQuickCustomerModal] = useState(false);
   const [showCreditConfirmModal, setShowCreditConfirmModal] = useState(false);
+  const [showReturnModal, setShowReturnModal] = useState(false);
+  const [returnBillInput, setReturnBillInput] = useState("");
+  const [returnCustSearch, setReturnCustSearch] = useState("");
+  const [returnRecentBills, setReturnRecentBills] = useState<LookupBillSummary[]>([]);
+  const [returnActiveBill, setReturnActiveBill] = useState<LookupBillSummary | null>(null);
+  const [returnSelectedMap, setReturnSelectedMap] = useState<Record<string, number>>({});
+  const [returnLookupLoading, setReturnLookupLoading] = useState(false);
+  const [returnLookupError, setReturnLookupError] = useState<string | null>(null);
   const [newCustName, setNewCustName] = useState("");
   const [newCustPhone, setNewCustPhone] = useState("");
   const [settling, setSettling] = useState(false);
@@ -272,18 +326,26 @@ export function PosWorkspace() {
   const totalDiscountSaved =
     itemDiscount + lineAddDiscount + customerDiscount + couponDiscount + additionalDiscount;
 
-  const exactNet = Math.max(0, subTotal - totalDiscountSaved);
+  const returnTotal = useMemo(
+    () => returnItems.reduce((acc, r) => acc + r.netDeduction, 0),
+    [returnItems]
+  );
+
+  const exactNet = subTotal - totalDiscountSaved - returnTotal;
   const netAmount = Math.round(exactNet);
+  const refundAmount = netAmount < 0 ? Math.abs(netAmount) : 0;
+  const payableAmount = netAmount > 0 ? netAmount : 0;
   const roundOff = Math.round((netAmount - exactNet) * 100) / 100;
 
   const amountReceived =
-    amountReceivedOverride !== null ? amountReceivedOverride : String(netAmount);
+    amountReceivedOverride !== null ? amountReceivedOverride : String(payableAmount);
   const receivedNum = Math.max(0, Number(amountReceived) || 0);
-  const balanceChange = Math.max(0, receivedNum - netAmount);
-  const creditPending = Math.max(0, netAmount - receivedNum);
+  const balanceChange = Math.max(0, receivedNum - payableAmount);
+  const creditPending = Math.max(0, payableAmount - receivedNum);
 
   const handleClearBill = useCallback(() => {
     setLines([]);
+    setReturnItems([]);
     setSelectedCustomer(null);
     setCustomerQuery("");
     setPhoneQuery("");
@@ -467,20 +529,179 @@ export function PosWorkspace() {
     }
   };
 
+  const parseSaleToLookupBill = useCallback(
+    (saleId: string, data: Record<string, unknown>): LookupBillSummary => {
+      const rawLines = Array.isArray(data.lines)
+        ? (data.lines as Array<Record<string, unknown>>)
+        : [];
+      const saleNetAmount = Math.max(0, Number(data.netAmount ?? 0));
+
+      const lineAfterDiscounts = rawLines.map((l) => {
+        const qty = Math.max(1, Number(l.qty ?? 1));
+        const rate = Math.max(0, Number(l.rate ?? l.mrp ?? 0));
+        const discPct = Math.max(0, Number(l.discPercent ?? 0));
+        const addDis = Math.max(0, Number(l.addDis ?? 0));
+        const gross = rate * qty;
+        const pctDisc = (gross * discPct) / 100;
+        return Math.max(0, gross - pctDisc - addDis);
+      });
+
+      const sumLineAfter = lineAfterDiscounts.reduce((a, b) => a + b, 0);
+      const billNetRatio =
+        sumLineAfter > 0 && saleNetAmount < sumLineAfter
+          ? saleNetAmount / sumLineAfter
+          : 1;
+
+      const invoiceNo = String(data.invoiceNo ?? saleId);
+      const items: ReturnExchangeItem[] = rawLines.map((l, idx) => {
+        const qty = Math.max(1, Number(l.qty ?? 1));
+        const mrp = Math.max(0, Number(l.mrp ?? 0));
+        const lineNetTotal = Math.round(lineAfterDiscounts[idx] * billNetRatio * 100) / 100;
+        const netUnitAmount = Math.round((lineNetTotal / qty) * 100) / 100;
+
+        return {
+          returnLineId: `${saleId}__${idx}__${String(l.barcodeId ?? l.productId ?? idx)}`,
+          sourceSaleId: saleId,
+          sourceInvoiceNo: invoiceNo,
+          barcodeDocId: l.barcodeDocId ? String(l.barcodeDocId) : undefined,
+          barcodeId: String(l.barcodeId ?? ""),
+          productId: String(l.productId ?? ""),
+          productName: String(l.productName ?? "Item"),
+          subTitle: l.subTitle ? String(l.subTitle) : undefined,
+          qty,
+          maxQty: qty,
+          mrp,
+          netUnitAmount,
+          netDeduction: Math.round(netUnitAmount * qty * 100) / 100,
+        };
+      });
+
+      const createdAt = data.createdAt as { toDate?: () => Date; toMillis?: () => number } | undefined;
+      const createdAtMs =
+        createdAt && typeof createdAt.toMillis === "function" ? createdAt.toMillis() : 0;
+      let dateDisplay = "—";
+      if (createdAt && typeof createdAt.toDate === "function") {
+        const dt = createdAt.toDate();
+        dateDisplay = `${String(dt.getDate()).padStart(2, "0")}/${String(
+          dt.getMonth() + 1
+        ).padStart(2, "0")}/${dt.getFullYear()}`;
+      } else if (typeof data.dateKey === "string" && data.dateKey.length === 8) {
+        dateDisplay = `${data.dateKey.slice(0, 2)}/${data.dateKey.slice(2, 4)}/${data.dateKey.slice(4, 8)}`;
+      }
+
+      return {
+        id: saleId,
+        invoiceNo,
+        dateDisplay,
+        createdAtMs,
+        customerName: String(data.customerName ?? "Walk-in Buyer"),
+        customerPhone: String(data.customerPhone ?? ""),
+        netAmount: saleNetAmount,
+        paymentMode: String(data.paymentMode ?? "Cash"),
+        totalUnits: Number(data.totalUnits ?? items.reduce((s, i) => s + i.qty, 0)),
+        items,
+      };
+    },
+    []
+  );
+
+  const loadCustomerRecentBills = useCallback(
+    async (cust?: CustomerOption | null, phoneOverride?: string) => {
+      const db = getDb();
+      if (!db) return;
+      const cleanPhone = (phoneOverride ?? cust?.phone ?? "").trim();
+      const custId = cust?.id;
+      if (!custId && !cleanPhone) {
+        setReturnRecentBills([]);
+        return;
+      }
+
+      setReturnLookupLoading(true);
+      setReturnLookupError(null);
+      try {
+        const q = custId
+          ? query(collection(db, "sales"), where("customerId", "==", custId))
+          : query(collection(db, "sales"), where("customerPhone", "==", cleanPhone));
+        const snap = await getDocs(q);
+        const bills = snap.docs
+          .map((d) => parseSaleToLookupBill(d.id, d.data() as Record<string, unknown>))
+          .sort((a, b) => b.createdAtMs - a.createdAtMs || b.invoiceNo.localeCompare(a.invoiceNo))
+          .slice(0, 5);
+        setReturnRecentBills(bills);
+        if (bills.length === 0) {
+          setReturnLookupError("No previous bills found for this customer.");
+        }
+      } catch (err) {
+        console.error("Error loading customer bills:", err);
+        setReturnLookupError("Failed to load customer bills.");
+      } finally {
+        setReturnLookupLoading(false);
+      }
+    },
+    [parseSaleToLookupBill]
+  );
+
+  const handleFindBillByNumber = useCallback(async () => {
+    const cleaned = returnBillInput.replace(/^#/, "").trim();
+    if (!cleaned) {
+      setReturnLookupError("Enter a bill number to search.");
+      return;
+    }
+    const db = getDb();
+    if (!db) return;
+
+    setReturnLookupLoading(true);
+    setReturnLookupError(null);
+    try {
+      const snap = await getDocs(
+        query(collection(db, "sales"), where("invoiceNo", "==", cleaned), limit(1))
+      );
+      if (snap.empty) {
+        setReturnActiveBill(null);
+        setReturnSelectedMap({});
+        setReturnLookupError(`No bill found with number #${cleaned}.`);
+        return;
+      }
+      const d = snap.docs[0];
+      const parsed = parseSaleToLookupBill(d.id, d.data() as Record<string, unknown>);
+      setReturnActiveBill(parsed);
+      setReturnSelectedMap({});
+    } catch (err) {
+      console.error("Bill lookup error:", err);
+      setReturnLookupError("Failed to find bill.");
+    } finally {
+      setReturnLookupLoading(false);
+    }
+  }, [parseSaleToLookupBill, returnBillInput]);
+
+  const openReturnModal = useCallback(() => {
+    setReturnLookupError(null);
+    setReturnActiveBill(null);
+    setReturnSelectedMap({});
+    setReturnBillInput("");
+    setReturnCustSearch(selectedCustomer?.name ?? phoneQuery.trim());
+    setShowReturnModal(true);
+    if (selectedCustomer || phoneQuery.trim()) {
+      void loadCustomerRecentBills(selectedCustomer, phoneQuery.trim());
+    } else {
+      setReturnRecentBills([]);
+    }
+  }, [loadCustomerRecentBills, phoneQuery, selectedCustomer]);
+
   const handleSettleAndPrint = useCallback(async (allowCredit = false) => {
-    if (lines.length === 0) {
+    if (lines.length === 0 && returnItems.length === 0) {
       setStatusMessage({ type: "error", text: "Scan or add an item before settling." });
       return;
     }
-    if (!allowCredit && receivedNum < netAmount) {
+    if (!allowCredit && payableAmount > 0 && receivedNum < payableAmount) {
       setShowCreditConfirmModal(true);
       return;
     }
     const db = getDb();
     if (!db) return;
 
-    const paidAmount = Math.min(netAmount, receivedNum);
-    const creditAmount = Math.max(0, netAmount - paidAmount);
+    const paidAmount = payableAmount > 0 ? Math.min(payableAmount, receivedNum) : 0;
+    const creditAmount = Math.max(0, payableAmount - paidAmount);
 
     setSettling(true);
     setStatusMessage(null);
@@ -490,43 +711,51 @@ export function PosWorkspace() {
 
       const batch = writeBatch(db);
       const saleRef = doc(collection(db, "sales"));
-      batch.set(saleRef, {
-        invoiceNo: finalInvoiceNo,
-        dateKey: todayDateKey,
-        customerId: selectedCustomer?.id ?? null,
-        customerName: selectedCustomer?.name ?? (customerQuery.trim() || "Walk-in Buyer"),
-        customerPhone: selectedCustomer?.phone ?? phoneQuery.trim(),
-        staffCode: defaultStaffCode,
-        paymentMode,
-        subTotal,
-        totalDiscount: totalDiscountSaved,
-        roundOff,
-        netAmount,
-        amountReceived: receivedNum,
-        paidAmount,
-        creditAmount,
-        creditStatus: creditAmount > 0 ? "pending" : "paid",
-        creditPayments:
-          paidAmount > 0 && creditAmount > 0
-            ? [
-                {
-                  amount: paidAmount,
-                  paymentMode,
-                  note: "Initial payment at POS",
-                  collectedAtIso: invoiceDateIso,
-                  collectedAtMs: Date.now(),
-                },
-              ]
-            : [],
-        balanceChange,
-        notes: customerNotes.trim(),
-        lines,
-        totalUnits,
-        createdAt: serverTimestamp(),
-      });
+      batch.set(
+        saleRef,
+        cleanForFirestore({
+          invoiceNo: finalInvoiceNo,
+          dateKey: todayDateKey,
+          customerId: selectedCustomer?.id ?? null,
+          customerName:
+            selectedCustomer?.name ?? (customerQuery.trim() || "Walk-in Buyer"),
+          customerPhone: selectedCustomer?.phone ?? phoneQuery.trim(),
+          staffCode: defaultStaffCode,
+          paymentMode,
+          subTotal,
+          totalDiscount: totalDiscountSaved,
+          roundOff,
+          netAmount,
+          refundAmount,
+          amountReceived: receivedNum,
+          paidAmount,
+          creditAmount,
+          creditStatus: creditAmount > 0 ? "pending" : "paid",
+          creditPayments:
+            paidAmount > 0 && creditAmount > 0
+              ? [
+                  {
+                    amount: paidAmount,
+                    paymentMode,
+                    note: "Initial payment at POS",
+                    collectedAtIso: invoiceDateIso,
+                    collectedAtMs: Date.now(),
+                  },
+                ]
+              : [],
+          balanceChange,
+          notes: customerNotes.trim(),
+          lines,
+          returnItems,
+          returnTotal,
+          totalUnits,
+          createdAt: serverTimestamp(),
+        })
+      );
 
-      // Mark scanned unique barcodes as sold & decrement product stock
-      const productQtyMap = new Map<string, number>();
+      // Mark scanned unique barcodes as sold & decrement product stock;
+      // restore returned barcodes & increment product stock
+      const productNetDecMap = new Map<string, number>();
       for (const line of lines) {
         if (line.barcodeDocId) {
           batch.update(doc(db, "barcodes", line.barcodeDocId), {
@@ -536,18 +765,36 @@ export function PosWorkspace() {
           });
         }
         if (line.productId) {
-          productQtyMap.set(
+          productNetDecMap.set(
             line.productId,
-            (productQtyMap.get(line.productId) ?? 0) + line.qty
+            (productNetDecMap.get(line.productId) ?? 0) + line.qty
           );
         }
       }
 
-      for (const [prodId, decQty] of productQtyMap.entries()) {
-        batch.update(doc(db, "products", prodId), {
-          stock: increment(-decQty),
-          updatedAt: serverTimestamp(),
-        });
+      for (const ret of returnItems) {
+        if (ret.barcodeDocId) {
+          batch.update(doc(db, "barcodes", ret.barcodeDocId), {
+            status: "available",
+            returnedInInvoiceNo: finalInvoiceNo,
+            returnedAt: serverTimestamp(),
+          });
+        }
+        if (ret.productId) {
+          productNetDecMap.set(
+            ret.productId,
+            (productNetDecMap.get(ret.productId) ?? 0) - ret.qty
+          );
+        }
+      }
+
+      for (const [prodId, decQty] of productNetDecMap.entries()) {
+        if (decQty !== 0) {
+          batch.update(doc(db, "products", prodId), {
+            stock: increment(-decQty),
+            updatedAt: serverTimestamp(),
+          });
+        }
       }
 
       await batch.commit();
@@ -632,9 +879,11 @@ export function PosWorkspace() {
       setStatusMessage({
         type: "success",
         text:
-          creditAmount > 0
-            ? `Invoice #${finalInvoiceNo} settled! Paid: ₹${paidAmount} (${paymentMode}) • Credit Due: ₹${creditAmount}${whatsappNote}.`
-            : `Invoice #${finalInvoiceNo} settled for ₹${netAmount} (${paymentMode})${whatsappNote}.`,
+          refundAmount > 0
+            ? `Invoice #${finalInvoiceNo} settled! Refunded: ₹${refundAmount} (${paymentMode})${whatsappNote}.`
+            : creditAmount > 0
+              ? `Invoice #${finalInvoiceNo} settled! Paid: ₹${paidAmount} (${paymentMode}) • Credit Due: ₹${creditAmount}${whatsappNote}.`
+              : `Invoice #${finalInvoiceNo} settled for ₹${netAmount} (${paymentMode})${whatsappNote}.`,
       });
       await loadPosLookups();
     } catch (err) {
@@ -656,9 +905,13 @@ export function PosWorkspace() {
     lines,
     loadPosLookups,
     netAmount,
+    payableAmount,
     paymentMode,
     phoneQuery,
     receivedNum,
+    refundAmount,
+    returnItems,
+    returnTotal,
     roundOff,
     selectedCustomer,
     subTotal,
@@ -1133,6 +1386,7 @@ export function PosWorkspace() {
 
               <button
                 type="button"
+                onClick={openReturnModal}
                 className="h-8 px-2.5 rounded-md bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-[12px] font-semibold flex items-center gap-1.5 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -1320,14 +1574,68 @@ export function PosWorkspace() {
                         </tr>
                       );
                     })}
+                    {returnItems.map((ret, rIdx) => (
+                      <tr
+                        key={ret.returnLineId}
+                        className="bg-amber-50/60 hover:bg-amber-50"
+                      >
+                        <td className="py-2 px-2.5 text-center text-amber-800 font-medium">
+                          R{rIdx + 1}
+                        </td>
+                        <td className="py-2 px-2.5 font-mono text-[12px] text-amber-900 whitespace-nowrap">
+                          {ret.barcodeId || "—"}
+                        </td>
+                        <td className="py-2 px-2.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-700 text-[10px] font-bold uppercase">
+                              Return
+                            </span>
+                            <span className="font-semibold text-slate-900 leading-tight">
+                              {ret.productName}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 leading-tight mt-0.5">
+                            From Bill #{ret.sourceInvoiceNo}
+                          </div>
+                        </td>
+                        <td className="py-2 px-2.5 text-[11px] text-slate-500">—</td>
+                        <td className="py-2 px-2.5 text-center font-bold text-red-700">
+                          -{ret.qty}
+                        </td>
+                        <td className="py-2 px-2.5 text-right text-slate-500">
+                          {ret.mrp}
+                        </td>
+                        <td className="py-2 px-2.5 text-right text-slate-700 font-medium">
+                          {ret.netUnitAmount}
+                        </td>
+                        <td className="py-2 px-2.5 text-center text-slate-400">Net</td>
+                        <td className="py-2 px-2.5 text-center text-slate-400">—</td>
+                        <td className="py-2 px-2.5 text-right bg-red-50 font-bold text-red-700">
+                          -{Math.round(ret.netDeduction)}
+                        </td>
+                        <td className="py-2 px-2.5 text-center">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReturnItems((prev) =>
+                                prev.filter((item) => item.returnLineId !== ret.returnLineId)
+                              )
+                            }
+                            className="p-1.5 rounded bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
-                {lines.length > 0 && (
+                {(lines.length > 0 || returnItems.length > 0) && (
                   <div className="flex-1 bg-[#8D949E] border-t border-slate-300 min-h-[80px]" />
                 )}
 
                 {/* Empty state matching attached image */}
-                {lines.length === 0 && (
+                {lines.length === 0 && returnItems.length === 0 && (
                   <div className="flex-1 flex flex-col">
                     <div className="flex-1 py-6 px-4 flex flex-col items-center justify-center text-center bg-white">
                       <div className="w-10 h-10 rounded-lg bg-[#F0F9FF] border border-[#BAE6FD] flex items-center justify-center text-[#0284C7] mb-2">
@@ -1416,6 +1724,7 @@ export function PosWorkspace() {
                   </button>
                   <button
                     type="button"
+                    onClick={openReturnModal}
                     className="bg-white/90 hover:bg-white text-[#B8450E] text-[10px] font-semibold px-2 py-0.5 rounded border border-orange-300 cursor-pointer"
                   >
                     Exch F8
@@ -1499,23 +1808,45 @@ export function PosWorkspace() {
                     {totalDiscountSaved > 0 ? `-₹${Math.round(totalDiscountSaved)}` : "0"}
                   </span>
                 </div>
+                {returnTotal > 0 && (
+                  <div className="flex justify-between text-[#B8450E] font-semibold">
+                    <span>Return / Exchange (-)</span>
+                    <span>-₹{Math.round(returnTotal)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-slate-600 text-[11.5px]">
                   <span>Round Off</span>
                   <span>{roundOff.toFixed(2)}</span>
                 </div>
 
-                {/* Net Amount */}
-                <div className="my-0.5 p-2 rounded bg-emerald-50/80 border border-emerald-200 flex items-center justify-between">
+                {/* Net Amount / Refund Due */}
+                <div
+                  className={`my-0.5 p-2 rounded border flex items-center justify-between ${
+                    netAmount < 0
+                      ? "bg-red-50/90 border-red-200"
+                      : "bg-emerald-50/80 border-emerald-200"
+                  }`}
+                >
                   <div>
                     <div className="text-[12.5px] font-bold text-[#B8450E]">
-                      ▸ Net Amount
+                      {netAmount < 0 ? "▸ Refund Amount" : "▸ Net Amount"}
                     </div>
-                    <div className="text-[10px] text-[#15803D]">
-                      (Inclusive of all taxes)
+                    <div
+                      className={`text-[10px] ${
+                        netAmount < 0 ? "text-red-700 font-semibold" : "text-[#15803D]"
+                      }`}
+                    >
+                      {netAmount < 0
+                        ? "Refund due to customer"
+                        : "(Inclusive of all taxes)"}
                     </div>
                   </div>
-                  <div className="text-[20px] font-extrabold text-[#15803D]">
-                    ₹{netAmount}
+                  <div
+                    className={`text-[20px] font-extrabold ${
+                      netAmount < 0 ? "text-red-700" : "text-[#15803D]"
+                    }`}
+                  >
+                    {netAmount < 0 ? `-₹${Math.abs(netAmount)}` : `₹${netAmount}`}
                   </div>
                 </div>
 
@@ -1615,10 +1946,18 @@ export function PosWorkspace() {
                 type="button"
                 disabled={settling}
                 onClick={() => void handleSettleAndPrint()}
-                className="flex-1 min-w-0 h-10 px-3 rounded-md bg-[#15803D] hover:bg-[#166534] text-white text-[12px] font-bold flex flex-col items-center justify-center leading-tight shadow-xs cursor-pointer disabled:opacity-60"
+                className={`flex-1 min-w-0 h-10 px-3 rounded-md text-white text-[12px] font-bold flex flex-col items-center justify-center leading-tight shadow-xs cursor-pointer disabled:opacity-60 ${
+                  netAmount < 0
+                    ? "bg-[#B8450E] hover:bg-[#9A380B]"
+                    : "bg-[#15803D] hover:bg-[#166534]"
+                }`}
               >
                 <span className="truncate">
-                  {settling ? "Settling..." : `Settle & Print (₹${netAmount})`}
+                  {settling
+                    ? "Settling..."
+                    : netAmount < 0
+                      ? `Settle & Refund (-₹${Math.abs(netAmount)})`
+                      : `Settle & Print (₹${netAmount})`}
                 </span>
                 <span className="text-[9.5px] text-emerald-100">(Shift+Enter)</span>
               </button>
@@ -1779,6 +2118,310 @@ export function PosWorkspace() {
           </form>
         </div>
       )}
+      {/* Return / Exchange Modal */}
+      {showReturnModal && (
+        <div className="fixed inset-0 bg-black/45 z-50 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-lg shadow-xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="bg-[#7BC0E8] px-4 py-2.5 flex items-center justify-between border-b border-[#63AEDB] shrink-0">
+              <span className="font-bold text-[13.5px] text-slate-900 flex items-center gap-2">
+                <RotateCcw className="w-4 h-4" />
+                <span>Add Return / Exchange</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowReturnModal(false)}
+                className="text-slate-700 hover:text-slate-950 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 overflow-y-auto flex-1 flex flex-col gap-4">
+              {/* Bill Number & Customer Lookup */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="bg-slate-50 border border-slate-200 rounded-md p-3">
+                  <label className="block text-[11px] font-bold uppercase text-slate-700 mb-1.5">
+                    Find by Bill Number
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={returnBillInput}
+                      onChange={(e) => setReturnBillInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void handleFindBillByNumber();
+                        }
+                      }}
+                      placeholder="Enter Bill / Invoice No..."
+                      className="flex-1 h-8 px-2.5 bg-white border border-slate-300 rounded text-[12.5px] text-slate-900 focus:outline-none focus:border-[#0284C7]"
+                    />
+                    <button
+                      type="button"
+                      disabled={returnLookupLoading}
+                      onClick={() => void handleFindBillByNumber()}
+                      className="h-8 px-3 rounded bg-[#0284C7] hover:bg-[#0369A1] text-white text-[12px] font-semibold cursor-pointer disabled:opacity-60"
+                    >
+                      Find Bill
+                    </button>
+                  </div>
+                </div>
+
+                <div className="bg-slate-50 border border-slate-200 rounded-md p-3">
+                  <label className="block text-[11px] font-bold uppercase text-slate-700 mb-1.5">
+                    Customer (Latest 5 Bills)
+                  </label>
+                  <CustomSelect
+                    value={
+                      customers.find(
+                        (c) =>
+                          c.name === returnCustSearch || c.phone === returnCustSearch
+                      )?.id ?? ""
+                    }
+                    onChange={(custId) => {
+                      const cust = customers.find((c) => c.id === custId) ?? null;
+                      if (cust) {
+                        setReturnCustSearch(cust.name);
+                        setReturnActiveBill(null);
+                        setReturnSelectedMap({});
+                        void loadCustomerRecentBills(cust);
+                      }
+                    }}
+                    options={customers.map((c) => ({
+                      value: c.id,
+                      label: `${c.name}${c.phone ? ` (${c.phone})` : ""}`,
+                    }))}
+                    placeholder="Select customer for latest 5 bills..."
+                    buttonClassName="h-8 px-2.5 bg-white border-slate-300 text-[12.5px] text-slate-900"
+                  />
+                </div>
+              </div>
+
+              {returnLookupLoading && (
+                <div className="py-4 text-center text-[12.5px] text-slate-500 flex items-center justify-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin text-[#0284C7]" />
+                  <span>Loading bill details...</span>
+                </div>
+              )}
+
+              {returnLookupError && (
+                <div className="p-2.5 rounded bg-red-50 border border-red-200 text-red-700 text-[12px] flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{returnLookupError}</span>
+                </div>
+              )}
+
+              {/* Latest 5 Customer Bills */}
+              {returnRecentBills.length > 0 && (
+                <div>
+                  <div className="text-[11px] font-bold uppercase text-slate-600 mb-1.5">
+                    Select from Latest {returnRecentBills.length} Bills
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {returnRecentBills.map((bill) => {
+                      const active = returnActiveBill?.id === bill.id;
+                      return (
+                        <button
+                          key={bill.id}
+                          type="button"
+                          onClick={() => {
+                            setReturnActiveBill(bill);
+                            setReturnSelectedMap({});
+                          }}
+                          className={`p-2.5 rounded-md border text-left transition-colors cursor-pointer ${
+                            active
+                              ? "bg-sky-50 border-[#0284C7] ring-1 ring-[#0284C7]"
+                              : "bg-white hover:bg-slate-50 border-slate-200"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-mono font-bold text-[12.5px] text-slate-900">
+                              #{bill.invoiceNo}
+                            </span>
+                            <span className="font-bold text-[12.5px] text-[#15803D]">
+                              ₹{Math.round(bill.netAmount).toLocaleString("en-IN")}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">
+                            {bill.dateDisplay} • {bill.totalUnits} pcs • {bill.paymentMode}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Items inside selected Bill */}
+              {returnActiveBill && (
+                <div className="border border-slate-200 rounded-md overflow-hidden">
+                  <div className="bg-slate-100 px-3 py-2 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                    <div>
+                      <strong className="font-mono text-slate-900">
+                        Bill #{returnActiveBill.invoiceNo}
+                      </strong>{" "}
+                      • {returnActiveBill.customerName} ({returnActiveBill.dateDisplay})
+                    </div>
+                    <span className="text-[11.5px] font-semibold text-slate-600">
+                      Select one or more items to return/exchange (Net after all discounts)
+                    </span>
+                  </div>
+
+                  <table className="w-full text-left border-collapse text-[12px]">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-700">
+                        <th className="py-2 px-3 w-10 text-center">Sel</th>
+                        <th className="py-2 px-3">Item</th>
+                        <th className="py-2 px-3 text-center">Billed Qty</th>
+                        <th className="py-2 px-3 text-center">Return Qty</th>
+                        <th className="py-2 px-3 text-right">MRP</th>
+                        <th className="py-2 px-3 text-right">Net / Pc</th>
+                        <th className="py-2 px-3 text-right">Less Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {returnActiveBill.items.map((item) => {
+                        const selQty = returnSelectedMap[item.returnLineId] ?? 0;
+                        const checked = selQty > 0;
+                        const deduction = Math.round(item.netUnitAmount * selQty * 100) / 100;
+                        return (
+                          <tr
+                            key={item.returnLineId}
+                            className={checked ? "bg-amber-50/60" : "bg-white"}
+                          >
+                            <td className="py-2 px-3 text-center">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  setReturnSelectedMap((prev) => {
+                                    const next = { ...prev };
+                                    if (e.target.checked) {
+                                      next[item.returnLineId] = item.maxQty;
+                                    } else {
+                                      delete next[item.returnLineId];
+                                    }
+                                    return next;
+                                  });
+                                }}
+                                className="w-4 h-4 accent-[#15803D] cursor-pointer"
+                              />
+                            </td>
+                            <td className="py-2 px-3">
+                              <div className="font-semibold text-slate-900">
+                                {item.productName}
+                              </div>
+                              <div className="text-[11px] font-mono text-slate-500">
+                                {item.barcodeId || "—"}
+                              </div>
+                            </td>
+                            <td className="py-2 px-3 text-center font-medium text-slate-700">
+                              {item.maxQty}
+                            </td>
+                            <td className="py-2 px-3 text-center">
+                              <input
+                                type="number"
+                                min={1}
+                                max={item.maxQty}
+                                disabled={!checked}
+                                value={checked ? selQty : item.maxQty}
+                                onChange={(e) => {
+                                  const q = Math.min(
+                                    item.maxQty,
+                                    Math.max(1, Number(e.target.value) || 1)
+                                  );
+                                  setReturnSelectedMap((prev) => ({
+                                    ...prev,
+                                    [item.returnLineId]: q,
+                                  }));
+                                }}
+                                className="w-16 h-7 px-2 border border-slate-300 rounded text-center font-semibold disabled:opacity-40"
+                              />
+                            </td>
+                            <td className="py-2 px-3 text-right text-slate-500">
+                              ₹{item.mrp}
+                            </td>
+                            <td className="py-2 px-3 text-right font-semibold text-slate-800">
+                              ₹{item.netUnitAmount}
+                            </td>
+                            <td className="py-2 px-3 text-right font-bold text-[#B8450E]">
+                              {checked ? `-₹${Math.round(deduction)}` : "—"}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div className="text-[12.5px] text-slate-700">
+                Selected Net Deduction:{" "}
+                <strong className="text-[15px] text-[#B8450E]">
+                  -₹
+                  {Math.round(
+                    returnActiveBill
+                      ? returnActiveBill.items.reduce((sum, item) => {
+                          const q = returnSelectedMap[item.returnLineId] ?? 0;
+                          return sum + (q > 0 ? item.netUnitAmount * q : 0);
+                        }, 0)
+                      : 0
+                  ).toLocaleString("en-IN")}
+                </strong>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowReturnModal(false)}
+                  className="h-9 px-3.5 rounded-md bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[13px] font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    !returnActiveBill ||
+                    Object.keys(returnSelectedMap).length === 0
+                  }
+                  onClick={() => {
+                    if (!returnActiveBill) return;
+                    const chosen = returnActiveBill.items
+                      .filter((item) => (returnSelectedMap[item.returnLineId] ?? 0) > 0)
+                      .map((item) => {
+                        const qty = returnSelectedMap[item.returnLineId];
+                        return {
+                          ...item,
+                          qty,
+                          netDeduction:
+                            Math.round(item.netUnitAmount * qty * 100) / 100,
+                        };
+                      });
+                    if (chosen.length === 0) return;
+                    setReturnItems((prev) => {
+                      const existingIds = new Set(prev.map((p) => p.returnLineId));
+                      const merged = [...prev];
+                      for (const c of chosen) {
+                        if (!existingIds.has(c.returnLineId)) {
+                          merged.push(c);
+                        }
+                      }
+                      return merged;
+                    });
+                    setShowReturnModal(false);
+                  }}
+                  className="h-9 px-4 rounded-md bg-[#15803D] hover:bg-[#166534] text-white text-[13px] font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  Apply to Bill
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Credit Confirmation Modal */}
       {showCreditConfirmModal && (
         <div className="fixed inset-0 bg-black/45 z-50 flex items-center justify-center p-4">

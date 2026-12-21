@@ -40,6 +40,7 @@ interface AnalyticsSaleRow {
   linesCount: number;
   totalUnits: number;
   netAmount: number;
+  refundAmount: number;
   creditAmount: number;
   purchasedAmount: number;
   profitAmount: number;
@@ -175,6 +176,10 @@ export function SalesAnalyticsWorkspace() {
           ? (data.lines as AnalyticsLineItem[])
           : [];
         const netAmount = Number(data.netAmount ?? 0);
+        const refundAmount = Math.max(
+          0,
+          Number(data.refundAmount ?? (netAmount < 0 ? Math.abs(netAmount) : 0))
+        );
         const creditAmount = Math.max(0, Number(data.creditAmount ?? 0));
 
         let purchasedAmount = 0;
@@ -208,6 +213,7 @@ export function SalesAnalyticsWorkspace() {
           linesCount: lines.length,
           totalUnits: Number(data.totalUnits ?? 0),
           netAmount,
+          refundAmount,
           creditAmount,
           purchasedAmount: roundedPurchase,
           profitAmount,
@@ -235,6 +241,10 @@ export function SalesAnalyticsWorkspace() {
 
   const totalSaleAmount = useMemo(
     () => rows.reduce((sum, r) => sum + r.netAmount, 0),
+    [rows]
+  );
+  const totalRefundAmount = useMemo(
+    () => rows.reduce((sum, r) => sum + r.refundAmount, 0),
     [rows]
   );
   const totalCreditAmount = useMemo(
@@ -399,6 +409,7 @@ export function SalesAnalyticsWorkspace() {
                   <th className="py-2 px-3">CUSTOMER</th>
                   <th className="py-2 px-3">ITEMS</th>
                   <th className="py-2 px-3 text-right">NET_SALE_AMOUNT</th>
+                  <th className="py-2 px-3 text-right">REFUNDED</th>
                   <th className="py-2 px-3 text-right">CREDIT_DUE</th>
                   <th className="py-2 px-3 text-right">PURCHASED_AMOUNT</th>
                   <th className="py-2 px-3 text-right">BILL_PROFIT</th>
@@ -407,7 +418,7 @@ export function SalesAnalyticsWorkspace() {
               <tbody className="divide-y divide-slate-200 text-[12.5px] bg-white">
                 {loading ? (
                   <tr>
-                    <td colSpan={9} className="py-12 text-center text-slate-500">
+                    <td colSpan={10} className="py-12 text-center text-slate-500">
                       <div className="inline-flex items-center gap-2">
                         <Loader2 className="w-4 h-4 animate-spin text-[#0284C7]" />
                         <span>Calculating sales &amp; profit analytics...</span>
@@ -416,7 +427,7 @@ export function SalesAnalyticsWorkspace() {
                   </tr>
                 ) : rows.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-12 text-center text-slate-500">
+                    <td colSpan={10} className="py-12 text-center text-slate-500">
                       No sales recorded in this date range.
                     </td>
                   </tr>
@@ -442,8 +453,25 @@ export function SalesAnalyticsWorkspace() {
                       <td className="py-2 px-3 text-slate-700">
                         {r.linesCount} lines ({r.totalUnits} pcs)
                       </td>
-                      <td className="py-2 px-3 text-right font-bold text-slate-900">
-                        ₹{Math.round(r.netAmount).toLocaleString("en-IN")}
+                      <td
+                        className={`py-2 px-3 text-right font-bold ${
+                          r.netAmount < 0 ? "text-red-700" : "text-slate-900"
+                        }`}
+                      >
+                        {r.netAmount < 0
+                          ? `-₹${Math.abs(Math.round(r.netAmount)).toLocaleString("en-IN")}`
+                          : `₹${Math.round(r.netAmount).toLocaleString("en-IN")}`}
+                      </td>
+                      <td
+                        className={`py-2 px-3 text-right font-semibold ${
+                          r.refundAmount > 0
+                            ? "bg-red-50 text-red-700"
+                            : "text-slate-400"
+                        }`}
+                      >
+                        {r.refundAmount > 0
+                          ? `₹${Math.round(r.refundAmount).toLocaleString("en-IN")}`
+                          : "—"}
                       </td>
                       <td
                         className={`py-2 px-3 text-right font-semibold ${
@@ -478,17 +506,31 @@ export function SalesAnalyticsWorkspace() {
           </div>
         </div>
 
-        {/* Bottom Financial Summary Cards (Total Sale, Credit Due, Total Purchase, Expenses, Final Net Profit/Loss) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 shrink-0">
+        {/* Bottom Financial Summary Cards (Total Sale, Refunded, Credit Due, Total Purchase, Expenses, Final Net Profit/Loss) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 shrink-0">
           <div className="bg-white border border-slate-200 rounded-md p-3.5 shadow-2xs">
             <div className="text-[11px] font-bold uppercase text-slate-500">
               Total Sale Amount
             </div>
             <div className="text-[22px] font-extrabold text-slate-900 mt-0.5">
-              ₹{Math.round(totalSaleAmount).toLocaleString("en-IN")}
+              {totalSaleAmount < 0
+                ? `-₹${Math.abs(Math.round(totalSaleAmount)).toLocaleString("en-IN")}`
+                : `₹${Math.round(totalSaleAmount).toLocaleString("en-IN")}`}
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5">
               Across {rows.length} bills
+            </div>
+          </div>
+
+          <div className="bg-white border border-red-200 rounded-md p-3.5 shadow-2xs">
+            <div className="text-[11px] font-bold uppercase text-red-700">
+              Total Refunded (-)
+            </div>
+            <div className="text-[22px] font-extrabold text-red-700 mt-0.5">
+              ₹{Math.round(totalRefundAmount).toLocaleString("en-IN")}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5">
+              Customer return refunds
             </div>
           </div>
 
